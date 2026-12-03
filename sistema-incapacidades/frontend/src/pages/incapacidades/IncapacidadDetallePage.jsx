@@ -19,11 +19,14 @@ import { ESTADOS_INCAPACIDAD, etiqueta } from '../../utils/constantes.js';
 import { fechaParaInput, formatoFecha, formatoFechaHora } from '../../utils/formato.js';
 import { listarTodo } from '../../utils/listados.js';
 
+// Los estados operativos se alcanzan únicamente mediante sus flujos formales:
+// radicación, cobro, rechazo con causal y registro de pagos. Por eso el
+// endpoint genérico de cambio de estado no ofrece transiciones desde la UI.
 const TRANSICIONES = {
-  REGISTRADA: ['TRANSCRITA'],
-  TRANSCRITA: ['COBRADA', 'RECHAZADA'],
-  COBRADA: ['PAGADA', 'RECHAZADA'],
-  RECHAZADA: ['TRANSCRITA'],
+  REGISTRADA: [],
+  TRANSCRITA: [],
+  COBRADA: [],
+  RECHAZADA: [],
   PAGADA: []
 };
 
@@ -208,7 +211,9 @@ export function IncapacidadDetallePage() {
         subtitulo={`${registro.empleado?.nombreCompleto ?? '—'} · ${registro.entidad?.nombre ?? '—'}`}
         acciones={[
           <Link key="volver" to="/incapacidades" className="btn btn-outline-secondary">Volver</Link>,
-          <Link key="editar" to={`/incapacidades/${id}/editar`} className="btn btn-outline-primary">Editar</Link>,
+          ...(registro.estado === 'REGISTRADA' ? [(
+            <Link key="editar" to={`/incapacidades/${id}/editar`} className="btn btn-outline-primary">Editar</Link>
+          )] : []),
           ...(tienePermiso('INCAPACIDADES_EDITAR') && transiciones.length > 0 ? [(
             <button key="estado" type="button" className="btn btn-primary" onClick={() => abrir('estado', { estado: transiciones[0], observaciones: '' })}>
               Cambiar estado

@@ -161,6 +161,9 @@ function DocumentosContenido({ incapacidadId }) {
               <div className="modal-header bg-light"><h5 className="modal-title fw-bold">Cargar documento</h5><button type="button" className="btn-close" onClick={() => setAbrirModal(false)} /></div>
               <div className="modal-body">
                 {errorFormulario && <div className="alert alert-danger">{errorFormulario}</div>}
+                {!incapacidadId && incapacidades.length === 0 && (
+                  <div className="alert alert-info small">Registra primero una incapacidad para poder cargar un documento.</div>
+                )}
                 {!incapacidadId && (
                   <div className="mb-3">
                     <label className="form-label fw-semibold" htmlFor="incapacidadDocumento">Incapacidad *</label>

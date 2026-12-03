@@ -1,7 +1,8 @@
 import { prisma } from '../../utils/prisma.js';
 import { AppError } from '../../utils/api-response.js';
 import { registrarAuditoria } from '../auditoria/audit.service.js';
-import { validarTransicion, registrarCambioEstado } from './estado.service.js';
+import { validarTransicion, validarCambioEstadoGenerico, registrarCambioEstado } from './estado.service.js';
+import { validarEdicionPermitida, calcularCambios } from './incapacidad.rules.js';
 import { toIncapacidadDto, toRechazoDto } from './incapacidad.dto.js';
 
 const includeBase = {
@@ -208,23 +209,42 @@ export async function crearIncapacidad(datos, req) {
 }
 
 export async function editarIncapacidad(id, datos, req) {
-  const actual = await prisma.incapacidad.findUnique({ where: { id } });
-
-  if (!actual) {
-    throw new AppError(404, 'Incapacidad no encontrada');
-  }
-
-  if (datos.empleadoId) await validarEmpleado(datos.empleadoId);
-  if (datos.entidadId) await validarEntidad(datos.entidadId);
-
-  const fechaInicio = datos.fechaInicio ?? actual.fechaInicio;
-  const fechaFin = datos.fechaFin ?? actual.fechaFin;
-
-  if (fechaFin < fechaInicio) {
-    throw new AppError(400, 'La fecha final debe ser igual o posterior a la fecha de inicio');
-  }
-
   const actualizado = await prisma.$transaction(async (tx) => {
+    // Bloquea la fila para que una transición de estado concurrente no
+    // invalide las validaciones de esta edición.
+    const [bloqueo] = await tx.$queryRaw`
+      SELECT id FROM incapacidades WHERE id = ${id} FOR UPDATE
+    `;
+
+    if (!bloqueo) {
+      throw new AppError(404, 'Incapacidad no encontrada');
+    }
+
+    const actual = await tx.incapacidad.findUnique({
+      where: { id },
+      include: { _count: { select: { radicaciones: true } } }
+    });
+
+    if (!actual) {
+      throw new AppError(404, 'Incapacidad no encontrada');
+    }
+
+    validarEdicionPermitida(actual, datos, {
+      tieneRadicaciones: actual._count.radicaciones > 0
+    });
+
+    if (datos.empleadoId !== undefined) await validarEmpleado(datos.empleadoId);
+    if (datos.entidadId !== undefined) await validarEntidad(datos.entidadId);
+
+    const fechaInicio = datos.fechaInicio ?? actual.fechaInicio;
+    const fechaFin = datos.fechaFin ?? actual.fechaFin;
+
+    if (new Date(fechaFin) < new Date(fechaInicio)) {
+      throw new AppError(400, 'La fecha final debe ser igual o posterior a la fecha de inicio');
+    }
+
+    const cambios = calcularCambios(actual, datos);
+
     const resultado = await tx.incapacidad.update({
       where: { id },
       data: {
@@ -246,7 +266,11 @@ export async function editarIncapacidad(id, datos, req) {
       accion: 'INCAPACIDAD_EDITAR',
       entidad: 'INCAPACIDAD',
       entidadId: id,
-      detalles: { campos: Object.keys(datos) },
+      detalles: {
+        campos: Object.keys(cambios),
+        cambios,
+        estado: actual.estado
+      },
       req,
       client: tx
     });
@@ -264,15 +288,8 @@ export async function cambiarEstado(id, estadoNuevo, observaciones, req) {
     throw new AppError(404, 'Incapacidad no encontrada');
   }
 
+  validarCambioEstadoGenerico(estadoNuevo);
   validarTransicion(actual.estado, estadoNuevo);
-
-  if (estadoNuevo === 'TRANSCRITA') {
-    throw new AppError(400, 'La transición a TRANSCRITA se registra al crear una radicación');
-  }
-
-  if (estadoNuevo === 'PAGADA') {
-    throw new AppError(400, 'La transición a PAGADA se registrará desde el módulo de pagos');
-  }
 
   const actualizado = await prisma.$transaction(async (tx) => {
     const resultado = await tx.incapacidad.update({

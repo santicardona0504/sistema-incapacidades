@@ -1,6 +1,6 @@
 import { prisma } from '../../utils/prisma.js';
 import { AppError } from '../../utils/api-response.js';
-import { aNumero } from '../../utils/dinero.js';
+import { aNumero, pagoDentroDeSaldo } from '../../utils/dinero.js';
 import { registrarAuditoria } from '../auditoria/audit.service.js';
 import { saldoCobro, listarCobrosPendientes } from '../cobros/cobro.service.js';
 import { validarTransicion, registrarCambioEstado } from '../incapacidades/estado.service.js';
@@ -120,18 +120,8 @@ export async function listarPagos(filtros = {}) {
 }
 
 export async function listarPagosPendientes(filtros = {}) {
-  const pendientes = await listarCobrosPendientes({ ...filtros, pagina: 1, limite: 100 });
-  const cobros = pendientes.cobros;
-
-  const pagina = filtros.pagina ?? 1;
-  const limite = filtros.limite ?? 20;
-  const total = cobros.length;
-  const datos = cobros.slice((pagina - 1) * limite, pagina * limite).map((cobro) => ({
-    ...cobro,
-    saldoPendiente: cobro.saldoPendiente
-  }));
-
-  return { cobros: datos, total, pagina, limite, totalPaginas: Math.ceil(total / limite) };
+  // La paginación y el filtro de saldo se resuelven en PostgreSQL, no en memoria.
+  return listarCobrosPendientes(filtros);
 }
 
 export async function obtenerPago(id) {
@@ -177,35 +167,82 @@ async function todosLosCobrosSaldados(tx, incapacidadId) {
 }
 
 export async function crearPago(datos, req) {
-  const cobro = await prisma.cobro.findUnique({
-    where: { id: datos.cobroId },
-    include: { incapacidad: { select: { id: true, codigo: true, estado: true, entidadId: true } } }
-  });
-
-  if (!cobro) {
-    throw new AppError(404, 'Cobro no encontrado');
-  }
-
-  if (datos.entidadId !== cobro.incapacidad.entidadId) {
-    throw new AppError(400, 'La entidad del pago debe corresponder a la EPS/ARL de la incapacidad', {
-      entidadEsperada: cobro.incapacidad.entidadId,
-      entidadRecibida: datos.entidadId
-    });
-  }
-
-  const saldo = await saldoCobro(datos.cobroId);
-  const valorPagado = aNumero(datos.valorPagado);
-
-  if (valorPagado > saldo) {
-    throw new AppError(400, 'El valor pagado supera el saldo pendiente del cobro', {
-      saldoPendiente: saldo,
-      valorPagado
-    });
-  }
-
   const pago = await prisma.$transaction(async (tx) => {
+    const referenciaCobro = await tx.cobro.findUnique({
+      where: { id: datos.cobroId },
+      select: { incapacidadId: true }
+    });
+
+    if (!referenciaCobro) {
+      throw new AppError(404, 'Cobro no encontrado');
+    }
+
+    // Se bloquea primero la incapacidad y luego el cobro, siempre en el mismo
+    // orden que los demás flujos, para que dos pagos concurrentes del mismo
+    // cobro se serialicen y no puedan superar juntos el valor reconocido.
+    const [incapacidad] = await tx.$queryRaw`
+      SELECT id, estado::text AS estado, entidad_id
+      FROM incapacidades
+      WHERE id = ${referenciaCobro.incapacidadId}
+      FOR UPDATE
+    `;
+
+    if (!incapacidad) {
+      throw new AppError(404, 'Incapacidad no encontrada');
+    }
+
+    const [cobro] = await tx.$queryRaw`
+      SELECT id, estado::text AS estado, valor_reconocido, incapacidad_id, radicacion_id
+      FROM cobros
+      WHERE id = ${datos.cobroId}
+      FOR UPDATE
+    `;
+
+    if (!cobro) {
+      throw new AppError(404, 'Cobro no encontrado');
+    }
+
+    if (datos.entidadId !== incapacidad.entidad_id) {
+      throw new AppError(400, 'La entidad del pago debe corresponder a la EPS/ARL de la incapacidad', {
+        entidadEsperada: incapacidad.entidad_id,
+        entidadRecibida: datos.entidadId
+      });
+    }
+
+    if (cobro.estado === 'COBRADO') {
+      throw new AppError(400, 'El cobro ya está totalmente pagado');
+    }
+
+    if (cobro.estado === 'RECHAZADO') {
+      throw new AppError(400, 'No se puede registrar un pago sobre un cobro rechazado');
+    }
+
+    if (incapacidad.estado !== 'COBRADA') {
+      throw new AppError(400, `No se puede registrar un pago para una incapacidad en estado ${incapacidad.estado}`, {
+        estadoActual: incapacidad.estado,
+        estadoRequerido: 'COBRADA'
+      });
+    }
+
+    const totalPagado = await tx.pago.aggregate({
+      where: { cobroId: datos.cobroId },
+      _sum: { valorPagado: true }
+    });
+    const saldo = Math.max(
+      0,
+      aNumero(cobro.valor_reconocido) - aNumero(totalPagado._sum.valorPagado)
+    );
+    const valorPagado = aNumero(datos.valorPagado);
+
+    if (!pagoDentroDeSaldo(valorPagado, saldo)) {
+      throw new AppError(400, 'El valor pagado supera el saldo pendiente del cobro', {
+        saldoPendiente: saldo,
+        valorPagado
+      });
+    }
+
     if (datos.soporteDocumentoId) {
-      await validarSoporte(tx, datos.soporteDocumentoId, cobro.incapacidadId);
+      await validarSoporte(tx, datos.soporteDocumentoId, cobro.incapacidad_id);
     }
 
     const creado = await tx.pago.create({
@@ -221,7 +258,7 @@ export async function crearPago(datos, req) {
       include: includePago
     });
 
-    const saldoRestante = await saldoCobro(datos.cobroId, tx);
+    const saldoRestante = Math.max(0, aNumero(saldo - valorPagado));
 
     if (saldoRestante === 0) {
       await tx.cobro.update({ where: { id: datos.cobroId }, data: { estado: 'COBRADO' } });
@@ -229,21 +266,19 @@ export async function crearPago(datos, req) {
       await tx.cobro.update({ where: { id: datos.cobroId }, data: { estado: 'GESTIONADO' } });
     }
 
-    if (await todosLosCobrosSaldados(tx, cobro.incapacidadId)) {
-      if (cobro.incapacidad.estado !== 'PAGADA') {
-        validarTransicion(cobro.incapacidad.estado, 'PAGADA');
-        await tx.incapacidad.update({
-          where: { id: cobro.incapacidadId },
-          data: { estado: 'PAGADA' }
-        });
-        await registrarCambioEstado(tx, {
-          incapacidadId: cobro.incapacidadId,
-          estadoAnterior: cobro.incapacidad.estado,
-          estadoNuevo: 'PAGADA',
-          usuarioId: req.usuario.id,
-          observaciones: `Todos los cobros saldados. Último pago: ${datos.referencia ?? `ID ${creado.id}`}`
-        });
-      }
+    if (await todosLosCobrosSaldados(tx, cobro.incapacidad_id)) {
+      validarTransicion(incapacidad.estado, 'PAGADA');
+      await tx.incapacidad.update({
+        where: { id: cobro.incapacidad_id },
+        data: { estado: 'PAGADA' }
+      });
+      await registrarCambioEstado(tx, {
+        incapacidadId: cobro.incapacidad_id,
+        estadoAnterior: incapacidad.estado,
+        estadoNuevo: 'PAGADA',
+        usuarioId: req.usuario.id,
+        observaciones: `Todos los cobros saldados. Último pago: ${datos.referencia ?? `ID ${creado.id}`}`
+      });
     }
 
     await registrarAuditoria({
@@ -253,8 +288,9 @@ export async function crearPago(datos, req) {
       entidadId: creado.id,
       detalles: {
         cobroId: datos.cobroId,
-        incapacidadId: cobro.incapacidadId,
+        incapacidadId: cobro.incapacidad_id,
         valorPagado: valorPagado,
+        saldoAnterior: saldo,
         saldoRestante,
         referencia: datos.referencia ?? null
       },

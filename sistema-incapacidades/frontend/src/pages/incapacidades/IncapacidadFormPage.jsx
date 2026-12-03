@@ -36,6 +36,8 @@ export function IncapacidadFormPage() {
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState(null);
   const [errorFormulario, setErrorFormulario] = useState(null);
+  const [estadoActual, setEstadoActual] = useState(null);
+  const [tieneRadicaciones, setTieneRadicaciones] = useState(false);
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -53,6 +55,8 @@ export function IncapacidadFormPage() {
 
       if (esEdicion) {
         const registro = respuestas[2].data;
+        setEstadoActual(registro.estado ?? null);
+        setTieneRadicaciones((registro.totalRadicaciones ?? 0) > 0);
         setValores({
           empleadoId: String(registro.empleado?.id ?? ''),
           entidadId: String(registro.entidad?.id ?? ''),
@@ -79,9 +83,17 @@ export function IncapacidadFormPage() {
 
   const cambiar = (clave, valor) => setValores((actuales) => ({ ...actuales, [clave]: valor }));
 
+  const edicionBloqueada = esEdicion && estadoActual !== null && estadoActual !== 'REGISTRADA';
+  const bloqueoEmpleadoEntidad = edicionBloqueada || tieneRadicaciones;
+
   const guardar = async (evento) => {
     evento.preventDefault();
     setErrorFormulario(null);
+
+    if (edicionBloqueada) {
+      setErrorFormulario(`Solo se puede editar una incapacidad en estado REGISTRADA. Estado actual: ${etiqueta(estadoActual)}.`);
+      return;
+    }
 
     if (valores.fechaFin < valores.fechaInicio) {
       setErrorFormulario('La fecha de fin no puede ser anterior a la fecha de inicio.');
@@ -125,31 +137,48 @@ export function IncapacidadFormPage() {
         <form onSubmit={guardar}>
           <div className="card-body">
             {errorFormulario && <div className="alert alert-danger">{errorFormulario}</div>}
+            {edicionBloqueada && (
+              <div className="alert alert-warning">
+                Solo se puede editar una incapacidad en estado REGISTRADA. Estado actual: <strong>{etiqueta(estadoActual)}</strong>.
+              </div>
+            )}
+            {tieneRadicaciones && !edicionBloqueada && (
+              <div className="alert alert-info">
+                Esta incapacidad ya tiene radicaciones: no se puede cambiar el empleado ni la entidad. Los demás datos sí se pueden corregir.
+              </div>
+            )}
+            {(empleados.length === 0 || entidades.length === 0) && (
+              <div className="alert alert-info">
+                Para registrar una incapacidad necesitas al menos un empleado y una entidad EPS/ARL activos.
+                {empleados.length === 0 && <> Primero <Link to="/empleados" className="alert-link">registra un empleado</Link>.</>}
+                {entidades.length === 0 && <> Primero <Link to="/entidades" className="alert-link">registra una entidad</Link>.</>}
+              </div>
+            )}
             <div className="row g-3">
               <div className="col-md-6">
                 <label className="form-label fw-semibold" htmlFor="empleadoId">Empleado *</label>
-                <select id="empleadoId" className="form-select" required value={valores.empleadoId} onChange={(e) => cambiar('empleadoId', e.target.value)}>
+                <select id="empleadoId" className="form-select" required disabled={bloqueoEmpleadoEntidad} value={valores.empleadoId} onChange={(e) => cambiar('empleadoId', e.target.value)}>
                   <option value="">Seleccione…</option>
                   {empleados.map((empleado) => <option key={empleado.id} value={empleado.id}>{empleado.nombreCompleto} · {empleado.identificacion}</option>)}
                 </select>
               </div>
               <div className="col-md-6">
                 <label className="form-label fw-semibold" htmlFor="entidadId">Entidad *</label>
-                <select id="entidadId" className="form-select" required value={valores.entidadId} onChange={(e) => cambiar('entidadId', e.target.value)}>
+                <select id="entidadId" className="form-select" required disabled={bloqueoEmpleadoEntidad} value={valores.entidadId} onChange={(e) => cambiar('entidadId', e.target.value)}>
                   <option value="">Seleccione…</option>
                   {entidades.map((entidad) => <option key={entidad.id} value={entidad.id}>{entidad.nombre} · {entidad.tipo}</option>)}
                 </select>
               </div>
               <div className="col-md-4">
                 <label className="form-label fw-semibold" htmlFor="tipo">Tipo *</label>
-                <select id="tipo" className="form-select" required value={valores.tipo} onChange={(e) => cambiar('tipo', e.target.value)}>
+                <select id="tipo" className="form-select" required disabled={edicionBloqueada} value={valores.tipo} onChange={(e) => cambiar('tipo', e.target.value)}>
                   <option value="">Seleccione…</option>
                   {TIPOS_INCAPACIDAD.map((valor) => <option key={valor} value={valor}>{etiqueta(valor)}</option>)}
                 </select>
               </div>
               <div className="col-md-4">
                 <label className="form-label fw-semibold" htmlFor="origen">Origen *</label>
-                <select id="origen" className="form-select" required value={valores.origen} onChange={(e) => cambiar('origen', e.target.value)}>
+                <select id="origen" className="form-select" required disabled={edicionBloqueada} value={valores.origen} onChange={(e) => cambiar('origen', e.target.value)}>
                   <option value="">Seleccione…</option>
                   {ORIGENES.map((valor) => <option key={valor} value={valor}>{etiqueta(valor)}</option>)}
                 </select>
@@ -160,26 +189,26 @@ export function IncapacidadFormPage() {
               </div>
               <div className="col-md-4">
                 <label className="form-label fw-semibold" htmlFor="fechaInicio">Fecha de inicio *</label>
-                <input id="fechaInicio" type="date" className="form-control" required value={valores.fechaInicio} onChange={(e) => cambiar('fechaInicio', e.target.value)} />
+                <input id="fechaInicio" type="date" className="form-control" required disabled={edicionBloqueada} value={valores.fechaInicio} onChange={(e) => cambiar('fechaInicio', e.target.value)} />
               </div>
               <div className="col-md-4">
                 <label className="form-label fw-semibold" htmlFor="fechaFin">Fecha de fin *</label>
-                <input id="fechaFin" type="date" className="form-control" required value={valores.fechaFin} onChange={(e) => cambiar('fechaFin', e.target.value)} />
+                <input id="fechaFin" type="date" className="form-control" required disabled={edicionBloqueada} value={valores.fechaFin} onChange={(e) => cambiar('fechaFin', e.target.value)} />
               </div>
               <div className="col-md-4">
                 <label className="form-label fw-semibold" htmlFor="fechaRecepcion">Fecha de recepción *</label>
-                <input id="fechaRecepcion" type="date" className="form-control" required value={valores.fechaRecepcion} onChange={(e) => cambiar('fechaRecepcion', e.target.value)} />
+                <input id="fechaRecepcion" type="date" className="form-control" required disabled={edicionBloqueada} value={valores.fechaRecepcion} onChange={(e) => cambiar('fechaRecepcion', e.target.value)} />
               </div>
               <div className="col-12">
                 <label className="form-label fw-semibold" htmlFor="observaciones">Observaciones</label>
-                <textarea id="observaciones" rows="4" maxLength="2000" className="form-control" value={valores.observaciones} onChange={(e) => cambiar('observaciones', e.target.value)} />
+                <textarea id="observaciones" rows="4" maxLength="2000" className="form-control" disabled={edicionBloqueada} value={valores.observaciones} onChange={(e) => cambiar('observaciones', e.target.value)} />
                 <div className="form-text">{valores.observaciones.length}/2000 caracteres</div>
               </div>
             </div>
           </div>
           <div className="card-footer bg-light d-flex justify-content-end gap-2">
             <Link to={esEdicion ? `/incapacidades/${id}` : '/incapacidades'} className="btn btn-outline-secondary">Cancelar</Link>
-            <button type="submit" className="btn btn-primary" disabled={guardando}>
+            <button type="submit" className="btn btn-primary" disabled={guardando || edicionBloqueada}>
               {guardando ? 'Guardando…' : esEdicion ? 'Guardar cambios' : 'Registrar incapacidad'}
             </button>
           </div>

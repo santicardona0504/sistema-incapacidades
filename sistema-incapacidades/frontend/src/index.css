@@ -263,3 +263,20 @@ body {
   .topbar { padding: 0 14px; }
   .page-container { padding: 14px; }
 }
+
+/* Los modales se renderizan manualmente con el backdrop dentro de .modal.
+   Bootstrap coloca el backdrop en z-index 1050 y el diálogo sin z-index,
+   por lo que el backdrop queda encima y bloquea clics y escritura. */
+.modal > .modal-backdrop {
+  z-index: 0;
+}
+
+.modal > .modal-dialog {
+  position: relative;
+  z-index: 1;
+}
+
+/* Las notificaciones no deben quedar por encima de los formularios modales. */
+.toast-container {
+  z-index: 1046;
+}

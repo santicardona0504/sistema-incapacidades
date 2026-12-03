@@ -7,6 +7,12 @@ export function FormModal({ titulo, campos, valores, onChange, onSubmit, onClose
     return () => document.removeEventListener('keydown', manejarTecla);
   }, [onClose]);
 
+  // Los selectores sin opciones no permiten completar el registro: mostrar la razón
+  // en lugar de dejar el formulario aparentemente listo para guardar.
+  const camposSinOpciones = campos.filter((campo) => (
+    campo.tipo === 'select' && campo.requerido && !campo.deshabilitado && (campo.opciones ?? []).length === 0
+  ));
+
   // Un solo cambio por campo: evitar actualizaciones parciales o valores que reaparecen
   // cuando el componente padre no usa actualizadores funcionales de useState.
   const limpiar = () => {
@@ -31,6 +37,18 @@ export function FormModal({ titulo, campos, valores, onChange, onSubmit, onClose
             </div>
             <div className="modal-body">
               {error && <div className="alert alert-danger small mb-3">{error}</div>}
+              {camposSinOpciones.length > 0 && (
+                <div className="alert alert-info small mb-3">
+                  <div className="fw-semibold">Faltan datos relacionados para completar este registro.</div>
+                  <ul className="mb-0 ps-3">
+                    {camposSinOpciones.map((campo) => (
+                      <li key={campo.clave}>
+                        {campo.etiqueta}: {campo.ayudaVacio ?? 'registra primero los datos correspondientes.'}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div className="row g-3">
                 {campos.map((campo) => {
                   const valor = valores[campo.clave] ?? (campo.tipo === 'checkbox' ? false : '');
@@ -101,8 +119,8 @@ export function FormModal({ titulo, campos, valores, onChange, onSubmit, onClose
             <div className="modal-footer bg-light">
               <button type="button" className="btn btn-outline-secondary" onClick={onClose}>Cancelar</button>
               <button type="button" className="btn btn-outline-secondary" onClick={limpiar}>Limpiar</button>
-              <button type="submit" className="btn btn-primary" disabled={guardando}>
-                {guardando ? 'Guardando…' : 'Guardar'}
+              <button type="submit" className="btn btn-primary" disabled={guardando || camposSinOpciones.length > 0}>
+                {guardando ? 'Guardando…' : camposSinOpciones.length > 0 ? 'Sin opciones disponibles' : 'Guardar'}
               </button>
             </div>
           </form>

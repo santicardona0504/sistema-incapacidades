@@ -29,30 +29,43 @@ export async function listarRechazos(incapacidadId) {
 }
 
 export async function registrarRechazo(incapacidadId, datos, req) {
-  const incapacidad = await prisma.incapacidad.findUnique({
-    where: { id: incapacidadId }
-  });
-
-  if (!incapacidad) {
-    throw new AppError(404, 'Incapacidad no encontrada');
-  }
-
-  validarTransicion(incapacidad.estado, 'RECHAZADA');
-
-  if (datos.radicacionId) {
-    const radicacion = await prisma.radicacion.findUnique({
-      where: { id: datos.radicacionId },
-      select: { id: true, incapacidadId: true }
-    });
-
-    if (!radicacion || radicacion.incapacidadId !== incapacidadId) {
-      throw new AppError(400, 'La radicación no pertenece a esta incapacidad');
-    }
-  }
-
   const { observaciones, ...datosRechazo } = datos;
 
   const rechazo = await prisma.$transaction(async (tx) => {
+    // Serializa rechazos concurrentes y evita que el estado cambie entre la
+    // validación y la escritura.
+    const [bloqueo] = await tx.$queryRaw`
+      SELECT id, estado::text AS estado
+      FROM incapacidades
+      WHERE id = ${incapacidadId}
+      FOR UPDATE
+    `;
+
+    if (!bloqueo) {
+      throw new AppError(404, 'Incapacidad no encontrada');
+    }
+
+    validarTransicion(bloqueo.estado, 'RECHAZADA');
+
+    if (!datosRechazo.radicacionId) {
+      const totalRadicaciones = await tx.radicacion.count({ where: { incapacidadId } });
+
+      if (totalRadicaciones > 0) {
+        throw new AppError(400, 'Debe indicar la radicación asociada al rechazo');
+      }
+    }
+
+    if (datosRechazo.radicacionId) {
+      const radicacion = await tx.radicacion.findUnique({
+        where: { id: datosRechazo.radicacionId },
+        select: { id: true, incapacidadId: true }
+      });
+
+      if (!radicacion || radicacion.incapacidadId !== incapacidadId) {
+        throw new AppError(400, 'La radicación no pertenece a esta incapacidad');
+      }
+    }
+
     const creado = await tx.rechazo.create({
       data: {
         ...datosRechazo,
@@ -69,7 +82,7 @@ export async function registrarRechazo(incapacidadId, datos, req) {
 
     await registrarCambioEstado(tx, {
       incapacidadId,
-      estadoAnterior: incapacidad.estado,
+      estadoAnterior: bloqueo.estado,
       estadoNuevo: 'RECHAZADA',
       usuarioId: req.usuario.id,
       observaciones: observaciones ?? datosRechazo.causal
@@ -80,7 +93,11 @@ export async function registrarRechazo(incapacidadId, datos, req) {
       accion: 'RECHAZO_REGISTRAR',
       entidad: 'RECHAZO',
       entidadId: creado.id,
-      detalles: { incapacidadId, radicacionId: datosRechazo.radicacionId ?? null },
+      detalles: {
+        incapacidadId,
+        radicacionId: datosRechazo.radicacionId ?? null,
+        causal: datosRechazo.causal
+      },
       req,
       client: tx
     });

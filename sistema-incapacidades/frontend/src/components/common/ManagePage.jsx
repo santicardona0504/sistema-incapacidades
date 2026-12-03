@@ -104,7 +104,11 @@ export function ManagePage({
     setErrorFormulario(null);
     try {
       if (modal.modo === 'crear') {
-        await servicio.crear(valoresFormulario);
+        // Los campos opcionales vacíos llegan como ''. Omitirlos evita que Zod los
+        // rechace (correo, teléfono, fechas opcionales, etc.) sin perder los valores
+        // que el usuario sí diligenció.
+        const datos = Object.fromEntries(Object.entries(valoresFormulario).filter(([, valor]) => valor !== ''));
+        await servicio.crear(datos);
         toast.exito('Registro creado correctamente');
       } else {
         await servicio.actualizar(modal.id, valoresFormulario);

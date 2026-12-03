@@ -1,6 +1,8 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../utils/prisma.js';
 import { AppError } from '../../utils/api-response.js';
 import { aNumero } from '../../utils/dinero.js';
+import { normalizarPaginacion } from '../../utils/paginacion.js';
 import { registrarAuditoria } from '../auditoria/audit.service.js';
 import { validarTransicion, registrarCambioEstado } from '../incapacidades/estado.service.js';
 
@@ -156,34 +158,62 @@ function esSoloPendientes(valor) {
   return valor === true || valor === 'true';
 }
 
-function candidatosCobros(where) {
-  return prisma.cobro.findMany({
-    where,
-    select: { id: true, valorReconocido: true, creadoEn: true },
-    orderBy: { creadoEn: 'desc' }
-  });
+const FROM_COBROS_PENDIENTES = Prisma.sql`
+  FROM cobros c
+  JOIN incapacidades i ON i.id = c.incapacidad_id
+  JOIN empleados e ON e.id = i.empleado_id
+`;
+
+/**
+ * Construye en SQL el criterio de "cobro pendiente": su valor reconocido
+ * todavía no ha sido cubierto por la suma de pagos. Los filtros se aplican
+ * en la base de datos para que el total y las páginas sean exactos incluso
+ * con más de 100 registros.
+ */
+function whereCobrosPendientes(filtros = {}) {
+  const condiciones = [
+    Prisma.sql`COALESCE((SELECT SUM(p.valor_pagado) FROM pagos p WHERE p.cobro_id = c.id), 0) < c.valor_reconocido`
+  ];
+
+  if (filtros.estado) condiciones.push(Prisma.sql`c.estado::text = ${filtros.estado}`);
+  if (filtros.cobroId) condiciones.push(Prisma.sql`c.id = ${filtros.cobroId}`);
+  if (filtros.incapacidadId) condiciones.push(Prisma.sql`c.incapacidad_id = ${filtros.incapacidadId}`);
+  if (filtros.radicacionId) condiciones.push(Prisma.sql`c.radicacion_id = ${filtros.radicacionId}`);
+  if (filtros.entidadId) condiciones.push(Prisma.sql`i.entidad_id = ${filtros.entidadId}`);
+  if (filtros.empleadoId) condiciones.push(Prisma.sql`i.empleado_id = ${filtros.empleadoId}`);
+
+  if (filtros.buscar) {
+    const patron = `%${filtros.buscar}%`;
+    condiciones.push(Prisma.sql`(
+      c.numero_solicitud ILIKE ${patron}
+      OR i.codigo ILIKE ${patron}
+      OR e.nombres ILIKE ${patron}
+      OR e.apellidos ILIKE ${patron}
+    )`);
+  }
+
+  if (filtros.fechaDesde) condiciones.push(Prisma.sql`c.fecha_solicitud >= ${filtros.fechaDesde}`);
+  if (filtros.fechaHasta) condiciones.push(Prisma.sql`c.fecha_solicitud <= ${filtros.fechaHasta}`);
+
+  return Prisma.sql`${Prisma.join(condiciones, ' AND ')}`;
 }
 
-function paginacion(filtros, total) {
-  const pagina = Math.max(1, Number(filtros.pagina) || 1);
-  const limite = Math.max(1, Number(filtros.limite) || 20);
-  return {
-    total,
-    pagina,
-    limite,
-    totalPaginas: Math.ceil(total / limite),
-    offset: (pagina - 1) * limite
-  };
-}
-
-export async function resumenCobrosPendientes(where = {}) {
-  const candidatos = await candidatosCobros(where);
-  const pendientes = (await enriquecer(candidatos)).filter((item) => item.saldoPendiente > 0);
-  const saldoPendiente = pendientes.reduce((suma, item) => suma + item.saldoPendiente, 0);
+export async function resumenCobrosPendientes(filtros = {}) {
+  const where = whereCobrosPendientes(filtros);
+  const [fila] = await prisma.$queryRaw(Prisma.sql`
+    SELECT
+      COUNT(*)::int AS total,
+      COALESCE(SUM(
+        c.valor_reconocido
+        - COALESCE((SELECT SUM(p.valor_pagado) FROM pagos p WHERE p.cobro_id = c.id), 0)
+      ), 0) AS saldo
+    ${FROM_COBROS_PENDIENTES}
+    WHERE ${where}
+  `);
 
   return {
-    total: pendientes.length,
-    saldoPendiente: Math.round(saldoPendiente * 100) / 100
+    total: Number(fila?.total ?? 0),
+    saldoPendiente: aNumero(fila?.saldo)
   };
 }
 
@@ -192,7 +222,7 @@ export async function listarCobros(filtros = {}) {
 
   if (!esSoloPendientes(filtros.soloPendientes)) {
     const totalInicial = await prisma.cobro.count({ where });
-    const { offset, ...meta } = paginacion(filtros, totalInicial);
+    const { offset, ...meta } = normalizarPaginacion(filtros, totalInicial);
     const cobros = await prisma.cobro.findMany({
       where,
       include: includeCobro,
@@ -208,16 +238,28 @@ export async function listarCobros(filtros = {}) {
     };
   }
 
-  const candidatos = await candidatosCobros(where);
-  const pendientes = (await enriquecer(candidatos)).filter((item) => item.saldoPendiente > 0);
-  const { offset, ...meta } = paginacion(filtros, pendientes.length);
-  const parte = pendientes.slice(offset, offset + meta.limite);
+  const wherePendientes = whereCobrosPendientes(filtros);
+  const [conteo] = await prisma.$queryRaw(Prisma.sql`
+    SELECT COUNT(*)::int AS total
+    ${FROM_COBROS_PENDIENTES}
+    WHERE ${wherePendientes}
+  `);
 
-  if (parte.length === 0) {
+  const { offset, ...meta } = normalizarPaginacion(filtros, Number(conteo?.total ?? 0));
+
+  const filas = await prisma.$queryRaw(Prisma.sql`
+    SELECT c.id
+    ${FROM_COBROS_PENDIENTES}
+    WHERE ${wherePendientes}
+    ORDER BY c.creado_en DESC, c.id DESC
+    LIMIT ${meta.limite} OFFSET ${offset}
+  `);
+
+  if (filas.length === 0) {
     return { ...meta, cobros: [] };
   }
 
-  const ids = parte.map((item) => item.cobro.id);
+  const ids = filas.map((fila) => Number(fila.id));
   const posiciones = new Map(ids.map((id, indice) => [id, indice]));
   const cobros = await prisma.cobro.findMany({
     where: { id: { in: ids } },
@@ -225,7 +267,8 @@ export async function listarCobros(filtros = {}) {
   });
   cobros.sort((a, b) => (posiciones.get(a.id) ?? 0) - (posiciones.get(b.id) ?? 0));
 
-  const porId = new Map(parte.map((item) => [item.cobro.id, item]));
+  const enriquecidos = await enriquecer(cobros);
+  const porId = new Map(enriquecidos.map((item) => [item.cobro.id, item]));
 
   return {
     ...meta,

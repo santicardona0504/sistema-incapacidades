@@ -48,6 +48,7 @@ export function RadicacionesPage() {
     {
       clave: 'incapacidadId', etiqueta: 'Incapacidad', tipo: 'select', requerido: true,
       deshabilitado: Boolean(incapacidadId),
+      ayudaVacio: 'registra primero una incapacidad.',
       opciones: incapacidades.map((item) => ({
         valor: item.id,
         etiqueta: `${item.codigo} · ${item.empleado?.nombreCompleto ?? ''}`
@@ -55,6 +56,7 @@ export function RadicacionesPage() {
     },
     {
       clave: 'entidadId', etiqueta: 'Entidad', tipo: 'select', requerido: true,
+      ayudaVacio: 'registra primero una entidad EPS/ARL.',
       opciones: entidades.map((entidad) => ({ valor: entidad.id, etiqueta: entidad.nombre }))
     },
     { clave: 'numeroRadicado', etiqueta: 'Número de radicado', requerido: true },

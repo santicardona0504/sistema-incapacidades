@@ -162,12 +162,14 @@ export function CobrosPage() {
   const camposCrear = [
     {
       clave: 'incapacidadId', etiqueta: 'Incapacidad', tipo: 'select', requerido: true, ancho: 'col-12',
+      ayudaVacio: 'registra primero una incapacidad en estado TRANSCRITA o COBRADA.',
       opciones: incapacidades
         .filter((item) => ['TRANSCRITA', 'COBRADA'].includes(item.estado))
         .map((item) => ({ valor: item.id, etiqueta: `${item.codigo} · ${item.empleado?.nombreCompleto ?? ''} · ${item.estado}` }))
     },
     {
       clave: 'radicacionId', etiqueta: 'Radicación vinculada', tipo: 'select', requerido: true, ancho: 'col-12',
+      ayudaVacio: 'registra primero la radicación de la incapacidad seleccionada.',
       opciones: radicaciones.map((item) => ({
         valor: item.id,
         etiqueta: `${item.numeroRadicado} · ${item.entidad?.nombre ?? ''} · rechazos: ${item.totalRechazos ?? 0} · cobros: ${item.totalCobros ?? 0}`

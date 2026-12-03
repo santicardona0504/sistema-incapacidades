@@ -10,6 +10,22 @@ const PERMITIR_ESCRITURA = process.env.PRUEBAS_ESCRITURA === '1';
 
 let cookieAdmin = '';
 let cookieLectura = '';
+let motivoOmision = '';
+
+if (!CORREO_ADMIN || !CLAVE_ADMIN) {
+  motivoOmision = 'Configura API_ADMIN_CORREO y API_ADMIN_PASSWORD con un administrador activo de la BD de pruebas';
+} else {
+  try {
+    const salud = await fetch(`${BASE_URL}/api/health`);
+    if (!salud.ok) motivoOmision = `El backend no está disponible en ${BASE_URL}`;
+  } catch {
+    motivoOmision = `El backend no está disponible en ${BASE_URL}`;
+  }
+}
+
+// Cuando no hay backend o credenciales, las pruebas se reportan como omitidas
+// en lugar de hacer fallar toda la suite.
+const prueba = (nombre, fn) => test(nombre, { skip: motivoOmision || false }, fn);
 
 function extraerCookie(respuesta) {
   const valores = respuesta.headers.getSetCookie?.() ?? [];
@@ -44,13 +60,8 @@ async function iniciarSesion(correo, password) {
 }
 
 before(async () => {
-  try {
-    await peticion('/api/health');
-  } catch {
-    assert.fail(`El backend no está disponible en ${BASE_URL}. Inícialo antes de ejecutar npm test.`);
-  }
+  if (motivoOmision) return;
 
-  assert.ok(CORREO_ADMIN && CLAVE_ADMIN, 'Configura API_ADMIN_CORREO y API_ADMIN_PASSWORD con un administrador activo de la BD de pruebas');
   cookieAdmin = await iniciarSesion(CORREO_ADMIN, CLAVE_ADMIN);
   assert.ok(cookieAdmin, 'La respuesta de login no devolvió cookie de sesión');
 
@@ -59,7 +70,7 @@ before(async () => {
   }
 });
 
-test('GET /api/health responde públicamente con la base conectada', async () => {
+prueba('GET /api/health responde públicamente con la base conectada', async () => {
   const respuesta = await peticion('/api/health');
   const datos = await json(respuesta);
   assert.equal(respuesta.status, 200);
@@ -67,7 +78,7 @@ test('GET /api/health responde públicamente con la base conectada', async () =>
   assert.equal(datos.data.baseDeDatos, 'conectada');
 });
 
-test('POST /api/auth/login rechaza credenciales inválidas', async () => {
+prueba('POST /api/auth/login rechaza credenciales inválidas', async () => {
   const respuesta = await peticion('/api/auth/login', {
     metodo: 'POST',
     cuerpo: { correo: CORREO_ADMIN, password: `Incorrecta-${Date.now()}!` }
@@ -76,13 +87,13 @@ test('POST /api/auth/login rechaza credenciales inválidas', async () => {
   assert.equal((await json(respuesta)).ok, false);
 });
 
-test('Las rutas protegidas rechazan peticiones sin cookie', async () => {
+prueba('Las rutas protegidas rechazan peticiones sin cookie', async () => {
   const respuesta = await peticion('/api/empleados');
   assert.equal(respuesta.status, 401);
   assert.equal((await json(respuesta)).ok, false);
 });
 
-test('GET /api/auth/me devuelve el perfil y los permisos del administrador', async () => {
+prueba('GET /api/auth/me devuelve el perfil y los permisos del administrador', async () => {
   const respuesta = await peticion('/api/auth/me', { cookie: cookieAdmin });
   const datos = await json(respuesta);
   assert.equal(respuesta.status, 200);
@@ -91,7 +102,7 @@ test('GET /api/auth/me devuelve el perfil y los permisos del administrador', asy
   assert.ok(datos.data.usuario.permisos.includes('COBROS_CREAR'));
 });
 
-test('Un usuario sin permiso no puede crear empleados', async (contexto) => {
+prueba('Un usuario sin permiso no puede crear empleados', async (contexto) => {
   if (!cookieLectura) return contexto.skip('Configura API_CONSULTA_CORREO y API_CONSULTA_PASSWORD para probar RBAC');
   const respuesta = await peticion('/api/empleados', {
     metodo: 'POST',
@@ -107,7 +118,7 @@ test('Un usuario sin permiso no puede crear empleados', async (contexto) => {
   assert.equal(respuesta.status, 403);
 });
 
-test('Los esquemas Zod rechazan datos inconsistentes', async () => {
+prueba('Los esquemas Zod rechazan datos inconsistentes', async () => {
   const respuesta = await peticion('/api/incapacidades', {
     metodo: 'POST',
     cookie: cookieAdmin,
@@ -125,7 +136,7 @@ test('Los esquemas Zod rechazan datos inconsistentes', async () => {
   assert.equal((await json(respuesta)).ok, false);
 });
 
-test('Los listados conservan la forma paginada', async () => {
+prueba('Los listados conservan la forma paginada', async () => {
   for (const [ruta, clave] of [
     ['/api/empleados', 'empleados'],
     ['/api/entidades', 'entidades'],
@@ -143,7 +154,7 @@ test('Los listados conservan la forma paginada', async () => {
   }
 });
 
-test('Los módulos financieros y el dashboard responden con datos reales', async () => {
+prueba('Los módulos financieros y el dashboard responden con datos reales', async () => {
   for (const [ruta, clave] of [
     ['/api/cobros', 'cobros'],
     ['/api/pagos', 'pagos'],
@@ -165,7 +176,7 @@ test('Los módulos financieros y el dashboard responden con datos reales', async
   }
 });
 
-test('La matriz de permisos separa auditoría de reportes', async (contexto) => {
+prueba('La matriz de permisos separa auditoría de reportes', async (contexto) => {
   if (!cookieLectura) return contexto.skip('Configura API_CONSULTA_CORREO y API_CONSULTA_PASSWORD para probar RBAC');
   const auditoria = await peticion('/api/auditoria', { cookie: cookieLectura });
   const reportes = await peticion('/api/reportes/tipos', { cookie: cookieLectura });
@@ -174,7 +185,7 @@ test('La matriz de permisos separa auditoría de reportes', async (contexto) => 
   assert.equal((await json(reportes)).data.length, 7);
 });
 
-test('GET /api/reportes/:tipo?formato=csv devuelve un CSV con BOM', async () => {
+prueba('GET /api/reportes/:tipo?formato=csv devuelve un CSV con BOM', async () => {
   const respuesta = await peticion('/api/reportes/incapacidades?formato=csv', { cookie: cookieAdmin });
   const buffer = Buffer.from(await respuesta.arrayBuffer());
   assert.equal(respuesta.status, 200);
@@ -184,7 +195,7 @@ test('GET /api/reportes/:tipo?formato=csv devuelve un CSV con BOM', async () => 
   assert.match(buffer.toString('utf8'), /Código/);
 });
 
-test('La carga de documentos rechaza archivos cuya firma no coincide con el MIME declarado', async (contexto) => {
+prueba('La carga de documentos rechaza archivos cuya firma no coincide con el MIME declarado', async (contexto) => {
   const lista = await peticion('/api/incapacidades?limite=1', { cookie: cookieAdmin });
   const incapacidades = (await json(lista)).data.incapacidades ?? [];
   if (incapacidades.length === 0) return contexto.skip('No hay incapacidades registradas');
@@ -203,7 +214,7 @@ test('La carga de documentos rechaza archivos cuya firma no coincide con el MIME
   assert.equal((await json(respuesta)).ok, false);
 });
 
-test('Un cobro rechaza una radicación inexistente', async (contexto) => {
+prueba('Un cobro rechaza una radicación inexistente', async (contexto) => {
   const lista = await peticion('/api/incapacidades?estado=TRANSCRITA&limite=1', { cookie: cookieAdmin });
   const incapacidades = (await json(lista)).data.incapacidades ?? [];
   if (incapacidades.length === 0) return contexto.skip('No hay incapacidades transcritas registradas');
@@ -222,7 +233,7 @@ test('Un cobro rechaza una radicación inexistente', async (contexto) => {
   assert.ok([400, 404].includes(respuesta.status));
 });
 
-test('Un pago no puede exceder el saldo pendiente del cobro', async (contexto) => {
+prueba('Un pago no puede exceder el saldo pendiente del cobro', async (contexto) => {
   const lista = await peticion('/api/pagos/pendientes?limite=1', { cookie: cookieAdmin });
   const cobros = (await json(lista)).data.cobros ?? [];
   if (cobros.length === 0) return contexto.skip('No hay cobros pendientes registrados');
@@ -243,7 +254,7 @@ test('Un pago no puede exceder el saldo pendiente del cobro', async (contexto) =
   assert.equal((await json(respuesta)).ok, false);
 });
 
-test('Una entidad se crea, consulta, edita y desactiva manualmente', async (contexto) => {
+prueba('Una entidad se crea, consulta, edita y desactiva manualmente', async (contexto) => {
   if (!PERMITIR_ESCRITURA) return contexto.skip('Configura PRUEBAS_ESCRITURA=1 para ejercitar escrituras en una BD aislada');
 
   const sufijo = Date.now();

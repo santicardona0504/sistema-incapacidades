@@ -150,6 +150,7 @@ export function PagosPage() {
   const camposCrear = [
     {
       clave: 'cobroId', etiqueta: 'Cobro a pagar', tipo: 'select', requerido: true, ancho: 'col-12',
+      ayudaVacio: 'registra primero un cobro con saldo pendiente.',
       opciones: pendientes.map((cobro) => ({
         valor: cobro.id,
         etiqueta: `${cobro.numeroSolicitud} · ${cobro.incapacidad?.empleado?.nombreCompleto ?? ''} · saldo ${formatoDinero(cobro.saldoPendiente ?? cobro.valorReconocido)} · radicado ${cobro.radicacion?.numeroRadicado ?? '—'}`
@@ -158,6 +159,7 @@ export function PagosPage() {
     },
     {
       clave: 'entidadId', etiqueta: 'Entidad', tipo: 'select', requerido: true,
+      ayudaVacio: 'registra primero una entidad EPS/ARL.',
       opciones: entidades.map((entidad) => ({ valor: entidad.id, etiqueta: entidad.nombre }))
     },
     { clave: 'fechaPago', etiqueta: 'Fecha del pago', tipo: 'date', requerido: true },
@@ -261,7 +263,8 @@ export function PagosPage() {
       )}
 
       {cobroSeleccionado && modal === 'crear' && (
-        <div className="alert alert-info position-fixed bottom-0 end-0 m-3 shadow" style={{ zIndex: 2000, maxWidth: '360px' }}>
+        <div className="alert alert-info mt-3 shadow-sm" style={{ maxWidth: '360px' }}>
+          {/* Antes era position-fixed con z-index 2000 y tapaba el botón Guardar del modal. */}
           <strong>Saldo del cobro:</strong> {formatoDinero(cobroSeleccionado.saldoPendiente ?? cobroSeleccionado.valorReconocido)}<br />
           <strong>Radicación:</strong> {cobroSeleccionado.radicacion?.numeroRadicado ?? '—'}
         </div>
