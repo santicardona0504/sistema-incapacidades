@@ -1,6 +1,8 @@
 import { prisma } from '../../utils/prisma.js';
 import { AppError } from '../../utils/api-response.js';
 import { hashPassword } from '../../utils/password.js';
+import { randomBytes } from 'node:crypto';
+import { passwordSchema } from './usuario.validation.js';
 import { registrarAuditoria } from '../auditoria/audit.service.js';
 import { toUsuarioDto } from './usuario.dto.js';
 
@@ -204,4 +206,58 @@ export async function desactivarUsuario(id, req) {
   });
 
   return toUsuarioDto(actualizado);
+}
+
+/**
+ * Restablece la contraseña de UNA cuenta individual (requiere permiso USUARIOS_EDITAR, aplicado en ruta).
+ * Si se pasa password la valida contra la política; si no, genera una temporal aleatoria.
+ * bcrypt + tokenVersion++ (revoca sesiones anteriores). No cambia correo, rol, permisos ni otros campos.
+ * No crea/elimina usuarios. No revela la contraseña en logs. La contraseña temporal se devuelve UNA SOLA VEZ.
+ */
+export async function resetPassword(id, datos, req) {
+  const usuario = await prisma.usuario.findUnique({ where: { id } });
+
+  if (!usuario) {
+    throw new AppError(404, 'Usuario no encontrado');
+  }
+
+  let password = datos?.password;
+  let temporal = false;
+
+  if (password !== undefined) {
+    const parsed = passwordSchema.safeParse(password);
+    if (!parsed.success) {
+      throw new AppError(400, 'La contraseña no cumple la política de seguridad: mínimo 8, mayúscula, minúscula, número y carácter especial');
+    }
+    password = parsed.data;
+  } else {
+    // Contraseña temporal segura; se muestra una sola vez y NO se registra.
+    password = `Aa1!${randomBytes(18).toString('base64url')}`;
+    temporal = true;
+  }
+
+  const passwordHash = await hashPassword(password);
+
+  await prisma.$transaction(async (tx) => {
+    await tx.usuario.update({ where: { id }, data: { passwordHash, tokenVersion: { increment: 1 } } });
+    await registrarAuditoria({
+      usuarioId: req.usuario.id,
+      accion: 'PASSWORD_ADMIN_RESET',
+      entidad: 'USUARIO',
+      entidadId: id,
+      detalles: { temporal, sesionesRevocadas: true },
+      req,
+      client: tx
+    });
+  });
+
+  return {
+    id,
+    correo: usuario.correo,
+    rol: usuario.rolId,
+    sesionesRevocadas: true,
+    temporal,
+    // temporalPassword se devuelve SOLO una vez y nunca se guarda/loguea.
+    ...(temporal ? { temporalPassword: password } : {})
+  };
 }

@@ -8,17 +8,20 @@ export function RecuperarPage() {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(null);
   const [enviado, setEnviado] = useState(false);
+  const [devUrl, setDevUrl] = useState(null);
 
   const enviar = async (evento) => {
     evento.preventDefault();
     setCargando(true);
     setError(null);
     try {
-      await authService.recuperar(correo.trim());
+      const respuesta = await authService.recuperar(correo.trim());
       // Mensaje genérico: no revela si el correo está registrado.
       setEnviado(true);
+      // Enlace local temporal SOLO en desarrollo (el backend no lo envía en producción).
+      setDevUrl(respuesta?.data?.devResetUrl ?? null);
     } catch (fallo) {
-      // Errores controlados (p. ej. servicio de correo no configurado). No revela token.
+      // Errores controlados. No revela token.
       setError(mensajeError(fallo));
     } finally {
       setCargando(false);
@@ -30,15 +33,28 @@ export function RecuperarPage() {
       <section className="login-panel" style={{ width: '100%', maxWidth: '460px', margin: '0 auto' }}>
         <div className="login-card">
           <h2 className="h3 fw-bold mb-1">Recuperar contraseña</h2>
-          <p className="text-muted mb-4">Introduce tu correo electrónico. Si tienes una cuenta activa, recibirás un enlace para restablecer tu contraseña.</p>
+          <p className="text-muted mb-4">Introduce tu correo electrónico. Si tienes una cuenta activa, podrás restablecer tu contraseña con un enlace local temporal.</p>
 
           {error && <div className="alert alert-danger">{error}</div>}
 
           {enviado ? (
+            <>
             <div className="alert alert-info" role="status">
-              <strong>Revisa tu correo.</strong> Si el correo corresponde a una cuenta activa, recibirás instrucciones
-              para restablecer tu contraseña. El enlace es válido por un tiempo limitado y solo se puede usar una vez.
+              <strong>Si el correo corresponde a una cuenta activa</strong>, puedes restablecer tu contraseña.
+              <strong> No se envía ningún correo electrónico.</strong> En desarrollo local usa el enlace temporal de abajo.
+              El enlace es válido 20 minutos y solo se puede usar una vez.
             </div>
+            {devUrl && (
+              <div className="alert alert-warning small" role="note">
+                <div className="fw-semibold mb-1">Enlace local temporal (solo desarrollo; no se muestra en producción):</div>
+                <a href={devUrl} className="text-break">{devUrl}</a>
+                <div className="mt-2 d-flex gap-2">
+                  <a href={devUrl} className="btn btn-sm btn-primary">Abrir enlace</a>
+                  <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => navigator.clipboard?.writeText(devUrl)}>Copiar</button>
+                </div>
+              </div>
+            )}
+            </>
           ) : (
             <form onSubmit={enviar}>
               <div className="mb-3">

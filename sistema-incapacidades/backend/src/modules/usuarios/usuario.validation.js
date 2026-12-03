@@ -45,3 +45,8 @@ export const editarUsuarioSchema = z.object({
 });
 
 export const idUsuarioSchema = idParamSchema;
+
+export const resetPasswordSchema = z.object({
+  params: z.object({ id: z.coerce.number().int().positive() }),
+  body: z.object({ password: z.string().min(1).max(200).optional() })
+});

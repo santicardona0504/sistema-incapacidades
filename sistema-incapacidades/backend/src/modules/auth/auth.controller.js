@@ -44,7 +44,9 @@ export async function logout(req, res, next) {
 export async function recuperarSolicitar(req, res, next) {
   try {
     const resultado = await solicitarRecuperacion(req.validated.body.correo, req);
-    return success(res, null, resultado.message);
+    // En desarrollo se devuelve un enlace local temporal para copiar manualmente.
+    // En produccion devResetUrl es siempre null. No se imprime token en logs.
+    return success(res, { devResetUrl: resultado.devResetUrl ?? null, devExpiraMinutos: resultado.devExpiraMinutos ?? null }, resultado.message);
   } catch (error) {
     return next(error);
   }

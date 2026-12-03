@@ -4,7 +4,8 @@ import {
   obtenerUsuario,
   crearUsuario,
   editarUsuario,
-  desactivarUsuario
+  desactivarUsuario,
+  resetPassword as resetPasswordService
 } from './usuario.service.js';
 
 export async function listar(req, res, next) {
@@ -47,6 +48,15 @@ export async function desactivar(req, res, next) {
   try {
     const usuario = await desactivarUsuario(req.validated.params.id, req);
     return success(res, usuario, 'Usuario desactivado');
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function resetPassword(req, res, next) {
+  try {
+    const resultado = await resetPasswordService(req.validated.params.id, req.validated.body, req);
+    return success(res, resultado, 'Contraseña restablecida', 200);
   } catch (error) {
     return next(error);
   }

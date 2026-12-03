@@ -631,3 +631,27 @@ npm run build                                          # producción -> frontend
 - Flujo manual sugerido = los 12 pasos de la sección "Prueba de funcionamiento integral". Crear datos propios (no hay datos demo); no crear usuarios de prueba en la base habitual.
 - **Pruebas:** `cd backend; npm test`. Integración con escritura SOLO en BD aislada: `$env:API_URL=...; $env:API_ADMIN_CORREO=...; $env:API_ADMIN_PASSWORD=...; $env:PRUEBAS_ESCRITURA='1'; npm test`. Frontend: `node --test tests`. Nunca `migrate reset`/`DROP`/`TRUNCATE`, nunca contra la base habitual.
 - **No se publican credenciales, contraseñas, tokens ni secretos**: `.env` ignorado; `.env.example` solo marcadores; `JWT_SECRET` aleatorio; contraseña de admin generada; no se devuelven `passwordHash`.
+---
+
+## Recuperación de contraseña SIN SMTP / sin correo (local)
+
+**No SMTP, no Nodemailer, no servicios externos de correo.** ¿Olvidaste tu contraseña? en el login → `/recuperar`.
+
+- `POST /api/auth/recuperar` `{correo}` → token criptográfico `crypto.randomBytes(32)`; **solo se guarda `sha256(token)`**; **20 min** (`PASSWORD_RESET_TOKEN_MINUTES`); **un solo uso**; **invalida solicitudes anteriores**; respuesta **genérica** (no revela si el correo existe); **no se imprime token**; **no token en respuesta normal**.
+- `GET /api/auth/recuperar/validar?token=...` valida sin consumir; `POST /api/auth/recuperar/confirmar` `{token,password,passwordConfirmacion?}`; política de contraseña existente; **bcrypt**; **invalida sesiones anteriores** (`token_version++`).
+- **Enlace local temporal (desarrollo):** en `NODE_ENV !== production`, la respuesta incluye `data.devResetUrl` (`/restablecer?token=...`) **para copiar manualmente**; la pantalla `/recuperar` muestra `Abrir enlace`/`Copiar`; **en producción `devResetUrl` siempre `null`**, no se expone; **no en logs**. Se puede desactivar en dev con `PASSWORD_RECOVERY_DEV_LINK=0`. No hay SMTP/proveedor.
+- **Rate limit** `5/15 min`. Pruebas en BD aislada (`password-recovery.integration.test.js`).
+
+### Restablecer contraseña de un usuario (admin) — sección 4
+- **API:** `POST /api/usuarios/:id/reset-password` (`USUARIOS_EDITAR`, solo admin). Body `{password?}`. Si `password`, valida política; si se omite, **genera temporal segura** devuelta **una sola vez** (`temporalPassword`, no se guarda/loguea). **bcrypt + `token_version++`** (revoca sesiones del afectado). No toca correo/rol/permisos; no crea/borra. En frontend: **Usuarios → Restablecer contraseña**. Política opcional "establecer propia al ingresar" con `temporalPassword`.
+- **Activar cuenta:** `PATCH /api/usuarios/:id {activo:true}` (admin). Reactiva sin borrar; combinar con reset. **No se crea administrador.** No se comparte contraseña entre usuarios. Cuentas `@incapacidades.test` inactivas se conservan (no se borran; no hay relaciones operativas; tienen auditoría conservada).
+- **Script:** `npm run reset:password` (`ADMIN_CORREO`, `ADMIN_NEW_PASSWORD`, sin imprimir secreto, `bcrypt`, `token_version++`, no rol/permisos/correo, no crea/borra).
+
+### Consolidar administradores (único admin activo)
+`npm run consolidar:admin` (`ADMIN_NEW_PASSWORD`): conserva `administrador@incapacidades.local`, contraseña nueva bcrypt; **verifica acceso principal ANTES de desactivar secundaria**; desactiva `admin.fase1@incapacidades.local` (no borra, no cambia su clave); **no crea admin; no roles/permisos; revoca sesiones**; no imprime secreto.
+
+## `token_version` (revocación de sesiones)
+Migración aditiva `20261203000000_password_recovery`. `usuarios.token_version` default 0; JWT firma `tv`; `requireAuth` rechaza token con versión previa → `401`. Incrementa al cambiar contraseña, recuperar, reset admin, desactivar, `PATCH /usuarios/:id` con `password`. Tabla `recuperaciones_password`. No `DROP`/`TRUNCATE`/`migrate reset`; no se modifica migración previa.
+
+## Env (recuperación)
+`PASSWORD_RESET_TOKEN_MINUTES=20`, `FRONTEND_URL=http://localhost:5173`, `PASSWORD_RECOVERY_DEV_LINK=`, `NODE_ENV`. **Sin `SMTP_*`, sin `Nodemailer`.**

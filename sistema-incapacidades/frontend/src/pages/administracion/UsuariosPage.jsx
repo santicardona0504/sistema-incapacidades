@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { userService } from '../../services/usuario.service.js';
 import { ManagePage } from '../../components/common/ManagePage.jsx';
+import { useToast } from '../../context/ToastContext.jsx';
 import { StatusBadge } from '../../components/common/StatusBadge.jsx';
 import { formatoFechaHora } from '../../utils/formato.js';
 
@@ -13,6 +14,7 @@ const servicio = {
 
 export function UsuariosPage() {
   const [roles, setRoles] = useState([]);
+  const toast = useToast();
 
   useEffect(() => {
     userService.roles().then((respuesta) => setRoles(respuesta.data ?? [])).catch(() => {});
@@ -63,6 +65,21 @@ export function UsuariosPage() {
       campos={campos}
       filtrosCampos={filtrosCampos}
       valoresIniciales={{ nombre: '', correo: '', password: '', rolId: '', activo: true }}
+      accionesFila={(fila) => (
+        <button
+          type="button" className="btn btn-outline-secondary" title="Restablecer contraseña"
+          onClick={async () => {
+            const propia = window.prompt('Nueva contraseña (mín. 8, mayúscula, minúscula, número y especial). Deja vacío para generar una temporal:', '');
+            if (propia === null) return;
+            try {
+              const r = await userService.resetPassword(fila.id, propia || undefined);
+              const temporal = r?.data?.temporalPassword;
+              toast.exito('Contraseña restablecida; sesiones anteriores revocadas');
+              if (temporal) window.alert('Contraseña temporal (se muestra una sola vez, no se guarda): ' + temporal);
+            } catch (e) { toast.error(e?.message ?? 'No se pudo restablecer'); }
+          }}
+        >Restablecer contraseña</button>
+      )}
       aEditar={(fila) => ({
         nombre: fila.nombre,
         correo: fila.correo,

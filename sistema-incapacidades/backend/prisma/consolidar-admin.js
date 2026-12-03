@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
-import { hashPassword } from '../src/utils/password.js';
+import { hashPassword, comparePassword } from '../src/utils/password.js';
 import { crearUsuarioSchema } from '../src/modules/usuarios/usuario.validation.js';
 
 /**
@@ -67,6 +67,13 @@ async function main() {
       where: { id: principal.id },
       data: { passwordHash, tokenVersion: { increment: 1 } }
     });
+
+    // VERIFICAR que la cuenta principal pueda usarse con la nueva contraseña ANTES de desactivar la secundaria.
+    const principalActualizado = await tx.usuario.findUnique({ where: { id: principal.id }, select: { passwordHash: true, activo: true, rol: { select: { nombre: true } } } });
+    const accesoPrincipal = await comparePassword(nuevaPassword, principalActualizado.passwordHash);
+    if (!accesoPrincipal || !principalActualizado.activo || principalActualizado.rol?.nombre !== 'ADMINISTRADOR') {
+      throw new Error('No se pudo verificar el acceso de la cuenta principal; se revierte todo y NO se desactiva la secundaria.');
+    }
 
     // 2) Secundaria: desactivar (no borrar; no cambiar su contraseña; no tocar rol/permisos) + revocar sesiones.
     await tx.usuario.update({
