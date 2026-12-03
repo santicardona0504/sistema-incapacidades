@@ -56,9 +56,11 @@ export function EmpleadoDetallePage() {
         subtitulo={`${empleado.cargo} · ${empleado.area}`}
         acciones={[
           <Link key="volver" to="/empleados" className="btn btn-outline-secondary">Volver</Link>,
-          <Link key="nueva" to={`/incapacidades/nueva?empleadoId=${empleado.id}`} className="btn btn-primary">
-            Registrar incapacidad
-          </Link>
+          ...(tienePermiso('INCAPACIDADES_CREAR') ? [(
+            <Link key="nueva" to={`/incapacidades/nueva?empleadoId=${empleado.id}`} className="btn btn-primary">
+              Registrar incapacidad
+            </Link>
+          )] : [])
         ]}
       />
 

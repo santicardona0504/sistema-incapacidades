@@ -311,6 +311,12 @@ export async function validarConciliacion(id, datos, req) {
     throw new AppError(400, 'Debe asociar al menos un pago antes de validar la conciliación');
   }
 
+  // Separacion de responsabilidades: quien consolida una conciliacion no puede
+  // validarla; la validacion debe hacerla un usuario distinto.
+  if (conciliacion.consolidadaPorId === req.usuario.id) {
+    throw new AppError(403, 'No puedes validar una conciliacion que tu mismo consolidaste; la validacion debe realizarla otro usuario');
+  }
+
   const totalDiferencia = conciliacion.detalles.reduce(
     (suma, detalle) => suma + aNumero(detalle.diferencia),
     0

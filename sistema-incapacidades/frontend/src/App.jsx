@@ -3,6 +3,8 @@ import { Link, Route, Routes } from 'react-router-dom';
 import { RutaPrivada } from './guards/RutaPrivada.jsx';
 import { Layout } from './components/layout/Layout.jsx';
 import { LoginPage } from './pages/LoginPage.jsx';
+import { RecuperarPage } from './pages/RecuperarPage.jsx';
+import { RestablecerPage } from './pages/RestablecerPage.jsx';
 import { DashboardPage } from './pages/DashboardPage.jsx';
 import { EmpleadosPage } from './pages/empleados/EmpleadosPage.jsx';
 import { EmpleadoDetallePage } from './pages/empleados/EmpleadoDetallePage.jsx';
@@ -67,6 +69,8 @@ export default function App() {
     <ErrorBoundary>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/recuperar" element={<RecuperarPage />} />
+        <Route path="/restablecer" element={<RestablecerPage />} />
 
         <Route element={<RutaPrivada />}>
           <Route element={<Layout />}>

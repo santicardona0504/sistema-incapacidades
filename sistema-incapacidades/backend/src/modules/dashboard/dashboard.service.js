@@ -10,7 +10,14 @@ const includeReciente = {
   entidad: { select: { id: true, nombre: true, tipo: true } }
 };
 
-export async function resumenDashboard() {
+export async function resumenDashboard(permisos = []) {
+  const verCobros = permisos.includes('COBROS_VER');
+  const verPagos = permisos.includes('PAGOS_VER');
+  const verConciliaciones = permisos.includes('CONCILIACIONES_VER');
+  const verFinanciero = verCobros || verPagos;
+  const verAlertas = permisos.includes('ALERTAS_VER');
+  const verEmpleados = permisos.includes('EMPLEADOS_VER');
+
   const [conteos, pendientes] = await Promise.all([
     prisma.$transaction([
       prisma.incapacidad.count(),
@@ -27,7 +34,9 @@ export async function resumenDashboard() {
       prisma.conciliacion.count({ where: { estado: 'VALIDADA' } }),
       prisma.empleado.count({ where: { activo: true } })
     ]),
-    resumenCobrosPendientes()
+    verFinanciero
+      ? resumenCobrosPendientes()
+      : Promise.resolve({ total: 0, saldoPendiente: 0 })
   ]);
 
   const [
@@ -46,23 +55,40 @@ export async function resumenDashboard() {
     empleadosActivos
   ] = conteos;
 
-  return {
+  const respuesta = {
     totalIncapacidades,
     transcritas,
     cobradas,
     rechazadas,
-    pagadas,
-    cobrosPendientes: pendientes.total,
-    cobrosEnProceso,
-    pagosPendientes: pendientes.saldoPendiente,
-    pagosRealizados,
-    totalPagosRealizados: aNumero(totalPagos._sum.valorPagado),
-    alertasNoLeidas,
-    totalAlertas,
-    conciliaciones,
-    conciliacionesValidadas,
-    empleadosActivos
+    pagadas
   };
+
+  if (verEmpleados) respuesta.empleadosActivos = empleadosActivos;
+
+  if (verCobros) {
+    Object.assign(respuesta, {
+      cobrosPendientes: pendientes.total,
+      cobrosEnProceso
+    });
+  }
+
+  if (verPagos) {
+    Object.assign(respuesta, {
+      pagosPendientes: pendientes.saldoPendiente,
+      pagosRealizados,
+      totalPagosRealizados: aNumero(totalPagos._sum.valorPagado)
+    });
+  }
+
+  if (verConciliaciones) {
+    Object.assign(respuesta, { conciliaciones, conciliacionesValidadas });
+  }
+
+  if (verAlertas) {
+    Object.assign(respuesta, { alertasNoLeidas, totalAlertas });
+  }
+
+  return respuesta;
 }
 
 export async function graficasDashboard() {
@@ -100,7 +126,7 @@ export async function graficasDashboard() {
   };
 }
 
-export async function ultimosRegistrosDashboard() {
+export async function ultimosRegistrosDashboard(permisos = []) {
   const [incapacidades, pagos, cobros, alertas, conciliaciones] = await prisma.$transaction([
     prisma.incapacidad.findMany({
       include: includeReciente,
@@ -193,7 +219,7 @@ export async function ultimosRegistrosDashboard() {
     })
   ]);
 
-  return {
+  const respuesta = {
     incapacidades: incapacidades.map((item) => ({
       id: item.id,
       codigo: item.codigo,
@@ -205,13 +231,27 @@ export async function ultimosRegistrosDashboard() {
         nombreCompleto: `${item.empleado.nombres} ${item.empleado.apellidos}`
       } : null,
       entidad: item.entidad
-    })),
-    pagos: pagos.map((pago) => toPagoDto(pago)),
-    cobros: cobros.map((cobro) => toCobroDto(cobro)),
-    alertas: alertas.map((alerta) => toAlertaDto(alerta)),
-    conciliaciones: conciliaciones.map((conciliacion) => ({
-      ...conciliacion,
-      estadoVisible: ESTADO_VISIBLE[conciliacion.estado] ?? conciliacion.estado
     }))
   };
+
+  if (permisos.includes('PAGOS_VER')) {
+    respuesta.pagos = pagos.map((pago) => toPagoDto(pago));
+  }
+
+  if (permisos.includes('COBROS_VER')) {
+    respuesta.cobros = cobros.map((cobro) => toCobroDto(cobro));
+  }
+
+  if (permisos.includes('ALERTAS_VER')) {
+    respuesta.alertas = alertas.map((alerta) => toAlertaDto(alerta));
+  }
+
+  if (permisos.includes('CONCILIACIONES_VER')) {
+    respuesta.conciliaciones = conciliaciones.map((conciliacion) => ({
+      ...conciliacion,
+      estadoVisible: ESTADO_VISIBLE[conciliacion.estado] ?? conciliacion.estado
+    }));
+  }
+
+  return respuesta;
 }

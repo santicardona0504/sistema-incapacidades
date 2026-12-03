@@ -7,6 +7,7 @@ export function toUsuarioDto(usuario) {
     nombre: usuario.nombre,
     correo: usuario.correo,
     activo: usuario.activo,
+    tokenVersion: usuario.tokenVersion ?? 0,
     ultimoAcceso: usuario.ultimoAcceso,
     creadoEn: usuario.creadoEn,
     rol: rol ? { id: rol.id, nombre: rol.nombre, descripcion: rol.descripcion } : null,

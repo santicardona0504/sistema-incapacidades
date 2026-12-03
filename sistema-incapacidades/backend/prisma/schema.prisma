@@ -112,6 +112,7 @@ model Usuario {
   rolId                      Int                 @map("rol_id")
   rol                        Rol                 @relation(fields: [rolId], references: [id], onDelete: Restrict)
   activo                     Boolean             @default(true)
+  tokenVersion               Int                 @default(0) @map("token_version")
   ultimoAcceso               DateTime?           @map("ultimo_acceso")
   incapacidadesRegistradas   Incapacidad[]       @relation("IncapacidadRegistradaPor")
   historiales                HistorialEstado[]
@@ -123,6 +124,7 @@ model Usuario {
   conciliacionesConsolidadas Conciliacion[]      @relation("ConciliacionConsolidadaPor")
   conciliacionesValidadas    Conciliacion[]      @relation("ConciliacionValidadaPor")
   auditorias                 BitacoraAuditoria[]
+  recuperacionesPassword     RecuperacionPassword[]
   creadoEn                   DateTime            @default(now()) @map("creado_en")
   actualizadoEn              DateTime            @updatedAt @map("actualizado_en")
 
@@ -413,4 +415,19 @@ model BitacoraAuditoria {
   @@index([usuarioId])
   @@index([creadoEn])
   @@map("bitacora_auditoria")
+}
+
+model RecuperacionPassword {
+  id            Int       @id @default(autoincrement())
+  usuarioId     Int       @map("usuario_id")
+  tokenHash     String    @unique @map("token_hash") @db.VarChar(255)
+  expiraEn      DateTime  @map("expira_en")
+  usadoEn       DateTime? @map("usado_en")
+  invalidadoEn  DateTime? @map("invalidado_en")
+  creadoEn      DateTime  @default(now()) @map("creado_en")
+  usuario       Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+  @@index([expiraEn])
+  @@map("recuperaciones_password")
 }

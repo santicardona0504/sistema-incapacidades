@@ -37,18 +37,23 @@ export const PERMISOS = [
 
 const TODAS = PERMISOS.map((permiso) => permiso.clave);
 
+/**
+ * Matriz de permisos por rol.
+ *
+ * Regla de separación por área:
+ * - Gestión Humana tramita incapacidades, radicaciones, documentos y alertas.
+ * - Administración de Personal administra empleados, datos laborales y entidades.
+ * - Tesorería registra cobros y pagos, sin conciliar ni editar incapacidades.
+ * - Contabilidad consulta movimientos y concilia/valida, sin registrar pagos.
+ * - Consulta solo lee información autorizada.
+ *
+ * Esta matriz es la fuente de verdad para la sincronización de catálogos.
+ */
 export const PERMISOS_POR_ROL = {
   ADMINISTRADOR: TODAS,
   GESTION_HUMANA: [
     'ENTIDADES_VER',
-    'ENTIDADES_CREAR',
-    'ENTIDADES_EDITAR',
-    'ENTIDADES_DESACTIVAR',
-    'USUARIOS_VER',
     'EMPLEADOS_VER',
-    'EMPLEADOS_CREAR',
-    'EMPLEADOS_EDITAR',
-    'EMPLEADOS_DESACTIVAR',
     'INCAPACIDADES_VER',
     'INCAPACIDADES_CREAR',
     'INCAPACIDADES_EDITAR',
@@ -58,31 +63,23 @@ export const PERMISOS_POR_ROL = {
     'RADICACIONES_VER',
     'RADICACIONES_CREAR',
     'HISTORIAL_VER',
-    'COBROS_VER',
-    'COBROS_CREAR',
-    'PAGOS_VER',
-    'PAGOS_CREAR',
-    'CONCILIACIONES_VER',
-    'CONCILIACIONES_CONSOLIDAR',
     'ALERTAS_VER',
     'REPORTES_VER'
   ],
   ADMINISTRACION_PERSONAL: [
     'ENTIDADES_VER',
+    'ENTIDADES_CREAR',
+    'ENTIDADES_EDITAR',
+    'ENTIDADES_DESACTIVAR',
     'EMPLEADOS_VER',
     'EMPLEADOS_CREAR',
     'EMPLEADOS_EDITAR',
     'EMPLEADOS_DESACTIVAR',
     'INCAPACIDADES_VER',
-    'INCAPACIDADES_CREAR',
-    'INCAPACIDADES_EDITAR',
     'DOCUMENTOS_VER',
-    'DOCUMENTOS_SUBIR',
+    'DOCUMENTOS_DESCARGAR',
     'RADICACIONES_VER',
-    'RADICACIONES_CREAR',
     'HISTORIAL_VER',
-    'COBROS_VER',
-    'ALERTAS_VER',
     'REPORTES_VER'
   ],
   TESORERIA: [
@@ -97,8 +94,6 @@ export const PERMISOS_POR_ROL = {
     'COBROS_CREAR',
     'PAGOS_VER',
     'PAGOS_CREAR',
-    'CONCILIACIONES_VER',
-    'CONCILIACIONES_VALIDAR',
     'ALERTAS_VER',
     'REPORTES_VER'
   ],
@@ -119,12 +114,30 @@ export const PERMISOS_POR_ROL = {
     'ENTIDADES_VER',
     'EMPLEADOS_VER',
     'INCAPACIDADES_VER',
+    'DOCUMENTOS_VER',
+    'DOCUMENTOS_DESCARGAR',
     'RADICACIONES_VER',
     'HISTORIAL_VER',
-    'COBROS_VER',
-    'PAGOS_VER',
-    'CONCILIACIONES_VER',
-    'ALERTAS_VER',
     'REPORTES_VER'
   ]
 };
+
+/**
+ * Permisos que habilitan cada tipo de reporte. Se usa para que cada área solo
+ * pueda consultar/exportar los reportes de su competencia.
+ */
+export const PERMISOS_POR_REPORTE = {
+  incapacidades: ['INCAPACIDADES_VER'],
+  'cobros-pendientes': ['COBROS_VER'],
+  'pagos-realizados': ['PAGOS_VER'],
+  'pagos-pendientes': ['PAGOS_VER'],
+  rechazadas: ['INCAPACIDADES_VER'],
+  prolongadas: ['ALERTAS_VER'],
+  conciliaciones: ['CONCILIACIONES_VER']
+};
+
+export function puedeVerReporte(tipo, permisos = []) {
+  const requeridos = PERMISOS_POR_REPORTE[tipo];
+  if (!requeridos) return false;
+  return requeridos.some((clave) => permisos.includes(clave));
+}

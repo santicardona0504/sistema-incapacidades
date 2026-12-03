@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const passwordSchema = z.string()
+export const passwordSchema = z.string()
   .min(8, 'La contraseña debe tener al menos 8 caracteres')
   .regex(/[A-Z]/, 'Debe incluir al menos una letra mayúscula')
   .regex(/[a-z]/, 'Debe incluir al menos una letra minúscula')

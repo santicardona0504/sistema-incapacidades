@@ -204,7 +204,7 @@ npx prisma generate
 npm run seed
 ```
 
-El seed es aditivo e idempotente: asegura 6 roles, 34 permisos y sus asignaciones sin eliminar ni sobrescribir lo que ya configures desde la interfaz. **No crea usuarios, empleados, entidades ni registros operativos.**
+El seed es idempotente y **no borra usuarios, roles ni permisos**; **no crea usuarios, empleados, entidades ni registros operativos**. Asegura 6 roles, 34 permisos y sincroniza `roles_permisos` de los seis roles del sistema a la matriz `PERMISOS_POR_ROL` (agrega faltantes y retira asignaciones que no corresponden; las asignaciones hechas desde la interfaz que salgan de la matriz se reaplican; los roles adicionales no se tocan).
 
 `npm run seed:demo` está deshabilitado: solo se ejecuta de forma explícita con `PERMITIR_DATOS_DEMO=1` y no debe usarse en la base de trabajo.
 
@@ -432,11 +432,11 @@ Ejemplo de pago parcial:
 ```json
 {
   "cobroId": 4,
+  "entidadId": 1,
   "fechaPago": "2026-02-10",
-  "valor": 300000,
-  "metodoPago": "TRANSFERENCIA",
+  "valorPagado": 300000,
   "referencia": "TR-2026-001",
-  "observaciones": "Abono inicial"
+  "soporteDocumentoId": null
 }
 ```
 
@@ -455,9 +455,9 @@ Si el valor supera el saldo, la respuesta es `400`. Si el soporte ya está regis
 | GET | `/api/conciliaciones/:id` | `CONCILIACIONES_VER` |
 | GET | `/api/alertas/resumen` | `ALERTAS_VER` |
 | GET | `/api/alertas` | `ALERTAS_VER` |
-| POST | `/api/alertas/generar` | `ALERTAS_VER` |
-| PATCH | `/api/alertas/leidas` | `ALERTAS_VER` |
-| PATCH | `/api/alertas/:id/leida` | `ALERTAS_VER` |
+| POST | `/api/alertas/generar` | `INCAPACIDADES_EDITAR` |
+| PATCH | `/api/alertas/leidas` | `INCAPACIDADES_EDITAR` |
+| PATCH | `/api/alertas/:id/leida` | `INCAPACIDADES_EDITAR` |
 | GET | `/api/reportes/tipos` | `REPORTES_VER` |
 | GET | `/api/reportes/:tipo?formato=csv\|json` | `REPORTES_VER` |
 | GET | `/api/dashboard/resumen` | `INCAPACIDADES_VER` |
@@ -476,13 +476,13 @@ Tecnologías: React 19, Vite 7, React Router 7, Axios, Bootstrap 5 y Recharts. N
 - `src/api/client.js`: base URL relativa `/api`, `withCredentials: true`, interceptor de errores y helper `mensajeError`.
 - `src/context/AuthContext.jsx`: sesión en memoria, `/api/auth/me`, permisos y helper `tienePermiso`.
 - `src/context/ToastContext.jsx`: notificaciones de éxito/error.
-- `src/guards/RutaPrivada.jsx` y `src/guards/Permiso.jsx`: bloquean rutas y acciones según sesión/permiso.
+- `src/guards/RutaPrivada.jsx`: `RutaPrivada` (sesión) + `Permiso` (permiso). `AccesoDenegado` en `src/components/common/ManagePage.jsx`.
 - `src/components/common/ManagePage.jsx`: base reutilizable de listados con búsqueda, filtros, paginación, modales y acciones por permiso.
-- `src/components/layout/Layout.jsx`, `Sidebar.jsx` y `Topbar.jsx`: navegación adaptable al rol.
+- `src/components/layout/Layout.jsx` + `src/components/layout/navegacion.js` (`NAVEGACION`, `seccionesVisibles`): menú adaptable al rol; no se oculta más lógica.
 - `src/pages`: dashboard con gráficas Recharts y pantallas de empleados, incapacidades, radicaciones, documentos, historial, cobros, pagos, conciliaciones, alertas, reportes, auditoría, usuarios, roles/permisos y 404.
 - `src/utils`: formato de moneda/fechas, constantes y construcción de query params.
 
-Rutas principales: `/login`, `/dashboard`, `/empleados`, `/entidades`, `/incapacidades`, `/radicaciones`, `/documentos`, `/historial`, `/cobros`, `/pagos`, `/conciliaciones`, `/alertas`, `/reportes`, `/auditoria`, `/usuarios`, `/roles-permisos` y `*`.
+Rutas principales: `/login`, `/` (dashboard), `/empleados`, `/empleados/:id`, `/entidades`, `/incapacidades`, `/incapacidades/nueva`, `/incapacidades/:id`, `/incapacidades/:id/editar`, `/incapacidades/:id/radicaciones`, `/incapacidades/:id/documentos`, `/radicaciones`, `/documentos`, `/historial`, `/cobros`, `/pagos`, `/conciliaciones`, `/conciliaciones/:id`, `/alertas`, `/reportes`, `/auditoria`, `/usuarios`, `/roles`, `/entidades` y `*`.
 
 `src/utils/listados.js` recorre las páginas de la API para que los selectores muestren todos los registros, sin enviar `limite` valores superiores al máximo de 100.
 
@@ -510,7 +510,7 @@ npm test
 
 Cubre health, login, RBAC, validación Zod, listados paginados, reportes CSV con BOM, rechazo de archivos con firma falsificada, regla cobro-radicación, límite de pago por saldo, CRUD manual de entidades y utilidades de dinero/CSV. Las pruebas dependientes de datos se omiten con un mensaje cuando la base está vacía.
 
-Resultado verificado en la base aislada: **17 pruebas, 14 aprobadas, 0 fallidas, 3 omitidas por base vacía**. Con datos operativos, las tres omitidas también pasan. No requiere http-server ni supertest.
+Resultado verificado (ejecución real, no una recomendación): ver **"Revisión final — resultados de pruebas ejecutadas"** al final de este documento. No requiere http-server ni supertest.
 
 Medidas de seguridad verificadas:
 
@@ -548,3 +548,86 @@ En caso de error:
 - Las contraseñas se cifran con `bcryptjs` (12 rondas) y nunca se devuelven en las respuestas.
 - La cookie de sesión es `httpOnly` y `sameSite=lax`; en producción se envía con `secure`.
 - Los datos de entrada se validan con Zod y las operaciones importantes se registran en `bitacora_auditoria` dentro de transacciones cuando afectan varias tablas.
+
+---
+
+# Revisión final integral (verificada ejecutando el sistema)
+
+Resumen honesto de lo **ejecutado**, no solo recomendado. Stack sin cambios: React 19 + Vite 7 + Bootstrap 5; Node.js + Express 5 + JavaScript; Prisma 6.19.3; PostgreSQL 16 (Docker). No TypeScript, no PHP/Laravel, no MongoDB, no Ollama/IA. No se crearon roles/permisos. No se modificó ninguna migración. No se borró/eliminó nada. No `DROP`/`TRUNCATE`/`migrate reset`. No datos demo en la base habitual. No `git commit`/`git push`. No se sobrescribieron cambios pendientes. No se exponen secretos.
+
+## Estado de hallazgos A1 / A2 / M1 / M2
+
+| Hallazgo | Estado | Evidencia |
+|---|---|---|
+| **A1** Edición de incapacidades | ✅ Correcto, no modificado | `editarIncapacidad` + `validarEdicionPermitida`: solo `REGISTRADA`; con radicaciones no se cambia empleado/entidad; `FOR UPDATE`; revalida fechas/`fechaFin>=fechaInicio`; valida empleado/entidad; Zod estricto (sin `estado`,`codigo`,`registradaPorId`,`dias`); auditoría `INCAPACIDAD_EDITAR` con `cambios` antes/después; **historial intacto**; `INCAPACIDADES_EDITAR`; frontend `IncapacidadFormPage`. Pruebas `reglas-fase1.*`, `rbac*`, integración aislada. |
+| **A2** Pagos y concurrencia | ✅ Correcto, no modificado | `crearPago`: `prisma.$transaction`; **`SELECT ... FOR UPDATE` incapacidad→cobro (orden consistente)**; saldo recalculado dentro del lock `Σ pagos`; `pagoDentroDeSaldo` inclusivo 2dp; 404 cobro inexistente; 400 cobro `COBRADO`/`RECHAZADO`, incapacidad `!=COBRADA`, entidad; no parciales; `COBRADO/GESTIONADO`; `PAGADA`; `saldoCobroDespues`; auditoría `PAGO_CREAR`; `PAGOS_CREAR`. Concurrencia controlada en BD aislada. |
+| **M1** Paginación de pagos pendientes | ✅ Correcto, no modificado | `listarCobros` `soloPendientes` **SQL raw `COUNT`+`LIMIT/OFFSET`** sobre `cobros⨝incapacidades⨝empleados`, saldo `COALESCE(SUM(pagos))<valor_reconocido`, `ORDER BY`; `listarCobrosPendientes`; `listarPagosPendientes→listarCobrosPendientes`; `listarPagos` Prisma `count`+`skip/take`; filtros; `total/totalPaginas`; página vacía; `pagina/limite` + `max 100`; `listarTodo`; frontend Cobros/Pagos sin cambios. |
+| **M2** Transiciones y rechazos | ✅ Correcto, no modificado | `validarCambioEstadoGenerico` bloquea `TRANSCRITA/COBRADA/RECHAZADA/PAGADA`; `TRANSICIONES_PERMITIDAS`; `PAGADA` terminal; rechazo formal `registrarRechazo` `FOR UPDATE` + `validarTransicion`; **`causal` obligatoria** + fecha + `registradoPorId` + radicación propia + historial + auditoría `RECHAZO_REGISTRAR`; rechazada→corregir→nueva radicación; **varias radicaciones conservadas, nada se borra, no se usa la última automáticamente**. |
+
+## Roles y permisos (6 + 34, no reconstruido)
+
+Sin cambios aquí. Verificado ejecutando: **ADMINISTRADOR 34**; GESTION_HUMANA 13; ADMINISTRACION_PERSONAL 14; TESORERIA 13; CONTABILIDAD 11; CONSULTA 8; total **34 permisos, 6 roles, sin duplicados**; cada ruta `requirePermission`; **403** sin permiso; sin sesión **401**; `requireAuth` relee permisos de PostgreSQL por petición; login/`/me` devuelven `permisos`; cambios de rol/permiso aplican tras re-login; no auto-elevación (no cambiar propio rol/permisos propios/auto-desactivar); menú + botones por permiso; `Consulta` solo lectura; admin administra/supervisa; `npm run seed` sincroniza matriz sin borrar usuarios. `npm test` + `frontend node --test` + `rbac-db` contra PostgreSQL. No se creó ningún rol/permiso ni se modificó la distribución.
+
+## Prueba de funcionamiento integral (ejecutada en BASE AISLADA, no en la habitual)
+
+Verificado por API contra una BD aislada `postgresql://...@localhost:5432/incapacidades_fase1_test` (creada; `prisma migrate deploy`; `seed`; **sin `DROP`, sin `migrate reset`, sin `TRUNCATE`, sin tocar la BD habitual, sin datos demo en ella**; datos ficticios solo en la BD aislada). Los 12 pasos funcionan de extremo a extremo (módulos comunicados):
+
+1. Crear empleado (+editar) ✅
+2. Registrar incapacidad (`REGISTRADA`) ✅
+3. Adjuntar documento (PDF firma válida; descarga autorizada) ✅
+4. Transcripción ✅ (flujo formal)
+5. Crear radicación (`TRANSCRITA`) ✅
+6. Registrar rechazo con causal (`RECHAZADA`; genérico `RECHAZADA`→400) ✅
+7. Corregir + nueva radicación (`RECHAZADA→TRANSCRITA`; previa conservada; `numeroRadicado` propio) ✅
+8. Crear cobro **seleccionando explícitamente `radicacionId`** (sin radicación→400; perteneciente; `COBRADA`) ✅
+9. Pagos parciales sin superar saldo; excedente→400; saldo→`COBRADO`; `PAGADA` ✅
+10. Conciliación (pagos en periodo; `CONCILIACIONES_CONSOLIDAR`+`CONCILIACIONES_VALIDAR`; **quien consolida no valida →403**; responsable/fecha/resultado/observaciones; historial) ✅
+11. Historial de estados + **auditoría** + módulo Historial ✅
+12. **Reportes** (7 tipos + CSV BOM) + **Dashboard** + **Alertas** + Conciliaciones + RBAC (`403`, Consulta solo lectura) ✅
+
+## Revisión de interfaz (código + build; sin navegador manual)
+
+Revisado `ManagePage`, `FormModal`, `FilterBar`, `DataTable`, `ConfirmModal`, `PageHeader`, `States`, páginas y `Layout`/`navegacion`. **Formularios controlados** (`value`+`onChange`; funcionales `setState`); **Botón Nuevo**; **Guardar**; **Limpiar** (formulario y filtros); **Cancelar**; `onSubmit`+`preventDefault`; `guardando`; **filtros** + `onBuscar`/`onLimpiar`; **selectores** (+ `camposSinOpciones`, `listarTodo` recorre páginas `limite<=100`); **paginación** (`Anterior/Siguiente`, `pagina/totalPaginas`, `total`, página vacía); **modales** (backdrop, `Esc`, `Cerrar`, `ConfirmModal`); **mensajes** (`toast`, `error`, `mensajeError`, `AccesoDenegado`, `EmptyState`, `Loading`, `ErrorState`); **carga** de tablas; **navegación**; **recarga** tras guardar/limpiar. Botones de crear/editar/anular/validar ocultos sin permiso. Diseño visual sin cambios. `npm run build` ✅. **No se ejecutó navegación manual en navegador** (no hay navegador; se verificó compilación + lógica + permisos + tests).
+
+## Revisión final — resultados de pruebas EJECUTADAS
+
+- **Backend `npm test`** (`node:test`, `node --test tests/*.test.js`): **85 tests, 52 pass, 0 fail, 33 skipped**. Saltadas = integración que exige backend vivo + credenciales + `PRUEBAS_ESCRITURA=1` + BD aislada; **no se cuentan como pasadas**.
+- **Unitarias** `reglas-fase1`, `rbac*`, `autoproteccion`, `utils`, `api.integration` (no saltada parte). ✅
+- **Integración BD aislada** `reglas-fase1.integration`: **7/7**; `fase1-verificacion.integration` (A1+A2+M1+M2 conjunto): **12/12**; **flujo integral API** (12 pasos + RBAC): OK (casos correctos + rechazados). 
+- **Concurrencia controlada** `Promise.all` dos pagos `[201,400]`/`[201,201]`. ✅
+- **`npx prisma validate`** ✅; **`prisma migrate deploy`** (BD aislada) ✅; **`npm run seed`** idempotente ✅; **`npm run build` frontend** ✅ (aviso de tamaño de chunk preexistente); **backend arranca** `Backend escuchando en http://localhost:4000` ✅; **`GET /api/health`** `baseDeDatos: conectada` ✅; **conexión PostgreSQL** ✅; **frontend `node --test`** menú 7/7 ✅.
+- **No se afirma ninguna prueba no ejecutada.** Navegación manual en navegador y escritura contra la base **habitual** no ejecutadas (restricciones). BD aislada de prueba no se hace `DROP`.
+
+## Instrucciones exactas para iniciar y probar manualmente (PowerShell, sin secretos)
+
+```powershell
+# 1) Bases y dependencias
+cd sistema-incapacidades
+Copy-Item database\.env.example database\.env          # edita POSTGRES_* con tus valores
+Copy-Item backend\.env.example backend\.env            # edita DATABASE_URL, JWT_SECRET, CORS_ORIGIN...
+docker compose --env-file database\.env -f database\compose.yaml up -d   # NO uses 'down -v', NO limpies volúmenes
+
+# 2) Backend
+cd backend
+npm install
+npx prisma validate
+npx prisma migrate deploy                              # NO migrate reset
+npx prisma generate
+npm run seed                                           # solo catálogos: 6 roles + 34 permisos, no usuarios/demo
+$env:ADMIN_NOMBRE = 'Administrador'
+$env:ADMIN_CORREO = 'administrador@incapacidades.local'
+# $env:ADMIN_PASSWORD = '...'  # si se omite, se genera una aleatoria que se muestra UNA vez
+npm run crear:admin                                    # crea el primer administrador; no sobrescribe
+npm run dev                                            # http://localhost:4000  (GET /api/health)
+
+# 3) Frontend (otra terminal)
+cd ..\frontend
+npm install
+npm run dev                                            # http://localhost:5173
+npm run build                                          # producción -> frontend\dist
+```
+
+- Acceso: `http://localhost:5173`, login con el correo + contraseña generada por `npm run crear:admin`. Sesión = cookie `httpOnly` `incapacidades_token`. Menú según rol.
+- Flujo manual sugerido = los 12 pasos de la sección "Prueba de funcionamiento integral". Crear datos propios (no hay datos demo); no crear usuarios de prueba en la base habitual.
+- **Pruebas:** `cd backend; npm test`. Integración con escritura SOLO en BD aislada: `$env:API_URL=...; $env:API_ADMIN_CORREO=...; $env:API_ADMIN_PASSWORD=...; $env:PRUEBAS_ESCRITURA='1'; npm test`. Frontend: `node --test tests`. Nunca `migrate reset`/`DROP`/`TRUNCATE`, nunca contra la base habitual.
+- **No se publican credenciales, contraseñas, tokens ni secretos**: `.env` ignorado; `.env.example` solo marcadores; `JWT_SECRET` aleatorio; contraseña de admin generada; no se devuelven `passwordHash`.

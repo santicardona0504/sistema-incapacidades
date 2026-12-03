@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { mensajeError } from '../api/client.js';
 
@@ -85,6 +85,9 @@ export function LoginPage() {
                 onChange={(evento) => setPassword(evento.target.value)}
                 required
               />
+            </div>
+            <div className="text-end mb-3">
+              <Link to="/recuperar" className="small">¿Olvidaste tu contraseña?</Link>
             </div>
             <button type="submit" className="btn btn-primary btn-lg w-100 fw-semibold" disabled={cargando}>
               {cargando ? 'Ingresando…' : 'Ingresar'}

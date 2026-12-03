@@ -211,7 +211,7 @@ export function IncapacidadDetallePage() {
         subtitulo={`${registro.empleado?.nombreCompleto ?? '—'} · ${registro.entidad?.nombre ?? '—'}`}
         acciones={[
           <Link key="volver" to="/incapacidades" className="btn btn-outline-secondary">Volver</Link>,
-          ...(registro.estado === 'REGISTRADA' ? [(
+          ...(registro.estado === 'REGISTRADA' && tienePermiso('INCAPACIDADES_EDITAR') ? [(
             <Link key="editar" to={`/incapacidades/${id}/editar`} className="btn btn-outline-primary">Editar</Link>
           )] : []),
           ...(tienePermiso('INCAPACIDADES_EDITAR') && transiciones.length > 0 ? [(
@@ -296,7 +296,9 @@ export function IncapacidadDetallePage() {
                       Registrar rechazo de entidad
                     </button>
                   )}
-                  <Link className="btn btn-outline-secondary text-start" to={`/cobros`}>Ver cobros relacionados</Link>
+                  {tienePermiso('COBROS_VER') && (
+                    <Link className="btn btn-outline-secondary text-start" to={`/cobros`}>Ver cobros relacionados</Link>
+                  )}
                 </div>
               </div>
             </div>

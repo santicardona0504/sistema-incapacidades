@@ -17,6 +17,8 @@ const sinCuerpoSchema = z.object({});
 
 alertaRoutes.get('/resumen', requirePermission('ALERTAS_VER'), validate(sinCuerpoSchema), controller.resumen);
 alertaRoutes.get('/', requirePermission('ALERTAS_VER'), validate(listarAlertasSchema), controller.listar);
-alertaRoutes.post('/generar', requirePermission('ALERTAS_VER'), validate(sinCuerpoSchema), controller.generar);
-alertaRoutes.patch('/leidas', requirePermission('ALERTAS_VER'), validate(marcarTodasSchema), controller.marcarTodas);
-alertaRoutes.patch('/:id/leida', requirePermission('ALERTAS_VER'), validate(idAlertaSchema), controller.marcar);
+// Las mutaciones de alertas requieren un permiso de escritura del área de
+// incapacidades. Consultar alertas no habilita generarlas ni marcarlas.
+alertaRoutes.post('/generar', requirePermission('INCAPACIDADES_EDITAR'), validate(sinCuerpoSchema), controller.generar);
+alertaRoutes.patch('/leidas', requirePermission('INCAPACIDADES_EDITAR'), validate(marcarTodasSchema), controller.marcarTodas);
+alertaRoutes.patch('/:id/leida', requirePermission('INCAPACIDADES_EDITAR'), validate(idAlertaSchema), controller.marcar);

@@ -17,6 +17,7 @@ import { formatoFechaHora } from '../../utils/formato.js';
 export function AlertasPage() {
   const { tienePermiso } = useAuth();
   const toast = useToast();
+  const puedeGestionar = tienePermiso('INCAPACIDADES_EDITAR');
   const [resumen, setResumen] = useState(null);
   const [filas, setFilas] = useState([]);
   const [total, setTotal] = useState(0);
@@ -83,7 +84,7 @@ export function AlertasPage() {
       <PageHeader
         titulo="Alertas"
         subtitulo="Seguimiento de incapacidades prolongadas por umbral de días"
-        acciones={[
+        acciones={puedeGestionar ? [
           <button
             key="generar" type="button" className="btn btn-primary"
             disabled={procesando}
@@ -98,8 +99,14 @@ export function AlertasPage() {
           >
             Marcar todas como leídas
           </button>
-        ]}
+        ] : []}
       />
+
+      {!puedeGestionar && (
+        <div className="alert alert-info" role="status">
+          Tu rol puede consultar las alertas, pero no generarlas ni cambiar su estado de lectura.
+        </div>
+      )}
 
       <div className="row g-3 mb-4">
         <StatCard titulo="Total alertas" valor={resumen?.totales ?? 0} subtitulo="Acumuladas" icono="A" variante="primary" />
@@ -151,7 +158,7 @@ export function AlertasPage() {
               pagina={pagina}
               totalPaginas={totalPaginas}
               onPagina={setPagina}
-              acciones={(fila) => !fila.leida ? (
+              acciones={(fila) => puedeGestionar && !fila.leida ? (
                 <button
                   type="button" className="btn btn-outline-primary"
                   onClick={() => ejecutar(() => alertaService.marcarLeida(fila.id), 'Alerta marcada como leída')}

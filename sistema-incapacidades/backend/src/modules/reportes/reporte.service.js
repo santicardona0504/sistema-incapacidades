@@ -1,5 +1,6 @@
 import { prisma } from '../../utils/prisma.js';
 import { aNumero } from '../../utils/dinero.js';
+import { puedeVerReporte } from '../../config/permissions.js';
 import { UMBRALES_DIAS, diasTranscurridos } from '../alertas/alerta.service.js';
 import { toConciliacionDto } from '../conciliaciones/conciliacion.service.js';
 
@@ -488,6 +489,6 @@ export async function obtenerReporte(tipo, filtros) {
   };
 }
 
-export function tiposReporte() {
-  return Object.keys(REPORTES);
+export function tiposReporte(permisos = []) {
+  return Object.keys(REPORTES).filter((tipo) => puedeVerReporte(tipo, permisos));
 }

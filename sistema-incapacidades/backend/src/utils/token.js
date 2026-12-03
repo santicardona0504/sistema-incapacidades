@@ -5,7 +5,7 @@ export function firmarToken(usuario) {
   const rol = typeof usuario.rol === 'string' ? usuario.rol : usuario.rol?.nombre;
 
   return jwt.sign(
-    { sub: usuario.id, rol },
+    { sub: usuario.id, rol, tv: usuario.tokenVersion ?? 0 },
     env.JWT_SECRET,
     { expiresIn: env.JWT_EXPIRES_IN }
   );

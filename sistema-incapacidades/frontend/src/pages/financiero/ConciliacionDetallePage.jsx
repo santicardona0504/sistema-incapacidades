@@ -16,7 +16,7 @@ import { listarTodo } from '../../utils/listados.js';
 
 export function ConciliacionDetallePage() {
   const { id } = useParams();
-  const { tienePermiso } = useAuth();
+  const { tienePermiso, usuario } = useAuth();
   const toast = useToast();
 
   const [conciliacion, setConciliacion] = useState(null);
@@ -59,7 +59,10 @@ export function ConciliacionDetallePage() {
   if (error) return <ErrorState mensaje={error} onReintentar={cargar} />;
 
   const puedeConsolidar = tienePermiso('CONCILIACIONES_CONSOLIDAR') && conciliacion.estado === 'EN_REVISION';
-  const puedeValidar = tienePermiso('CONCILIACIONES_VALIDAR') && conciliacion.estado === 'EN_REVISION';
+  const puedeValidar = tienePermiso('CONCILIACIONES_VALIDAR')
+    && conciliacion.estado === 'EN_REVISION'
+    // Separacion de responsabilidades: quien consolida no valida su propia conciliacion.
+    && conciliacion.consolidadaPor?.id !== usuario?.id;
   const idsEnDetalle = new Set((conciliacion.detalles ?? []).map((detalle) => detalle.pagoId));
   const pagosDisponibles = pagos.filter((pago) => !idsEnDetalle.has(pago.id));
 

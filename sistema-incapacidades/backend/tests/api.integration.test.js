@@ -182,7 +182,7 @@ prueba('La matriz de permisos separa auditoría de reportes', async (contexto) =
   const reportes = await peticion('/api/reportes/tipos', { cookie: cookieLectura });
   assert.equal(auditoria.status, 403);
   assert.equal(reportes.status, 200);
-  assert.equal((await json(reportes)).data.length, 7);
+  const tipos = (await json(reportes)).data; assert.ok(tipos.includes('incapacidades')); assert.ok(!tipos.includes('cobros-pendientes')); assert.ok(!tipos.includes('conciliaciones'));
 });
 
 prueba('GET /api/reportes/:tipo?formato=csv devuelve un CSV con BOM', async () => {

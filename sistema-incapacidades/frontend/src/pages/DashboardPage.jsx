@@ -6,6 +6,7 @@ import {
 } from 'recharts';
 import { dashboardService } from '../services/gestion.service.js';
 import { esCancelado, mensajeError } from '../api/client.js';
+import { useAuth } from '../context/AuthContext.jsx';
 import { etiqueta } from '../utils/constantes.js';
 import { formatoDinero, formatoFecha } from '../utils/formato.js';
 import { StatCard } from '../components/common/StatCard.jsx';
@@ -16,6 +17,15 @@ import { StatusBadge } from '../components/common/StatusBadge.jsx';
 const COLORES = ['#1d4ed8', '#0ea5e9', '#f59e0b', '#ef4444', '#10b981', '#8b5cf6'];
 
 export function DashboardPage() {
+  const { tienePermiso } = useAuth();
+  const verCobros = tienePermiso('COBROS_VER');
+  const verPagos = tienePermiso('PAGOS_VER');
+  const verAlertas = tienePermiso('ALERTAS_VER');
+  const verConciliaciones = tienePermiso('CONCILIACIONES_VER');
+  const verEmpleados = tienePermiso('EMPLEADOS_VER');
+  const verAuditoria = tienePermiso('AUDITORIA_VER');
+  const verActividad = verCobros || verPagos || verAlertas || verConciliaciones;
+
   const [resumen, setResumen] = useState(null);
   const [graficas, setGraficas] = useState(null);
   const [ultimos, setUltimos] = useState(null);
@@ -69,10 +79,10 @@ export function DashboardPage() {
 
   const sinInformacion = Boolean(resumen)
     && Number(resumen.totalIncapacidades ?? 0) === 0
-    && Number(resumen.cobrosPendientes ?? 0) === 0
-    && Number(resumen.pagosRealizados ?? 0) === 0
-    && Number(resumen.totalAlertas ?? 0) === 0
-    && Number(resumen.conciliaciones ?? 0) === 0;
+    && (!verCobros || Number(resumen.cobrosPendientes ?? 0) === 0)
+    && (!verPagos || Number(resumen.pagosRealizados ?? 0) === 0)
+    && (!verAlertas || Number(resumen.totalAlertas ?? 0) === 0)
+    && (!verConciliaciones || Number(resumen.conciliaciones ?? 0) === 0);
 
   if (cargando && !resumen && !graficas && !ultimos) return <Loading mensaje="Cargando dashboard…" />;
 
@@ -98,9 +108,18 @@ export function DashboardPage() {
 
       <div className="row g-3 mb-4">
         <StatCard titulo="Incapacidades" valor={resumen?.totalIncapacidades ?? 0} subtitulo="Registro acumulado" icono="I" variante="primary" />
-        <StatCard titulo="Cobros pendientes" valor={resumen?.cobrosPendientes ?? 0} subtitulo="Con saldo por recaudar" icono="C" variante="warning" />
-        <StatCard titulo="Pagos realizados" valor={resumen?.pagosRealizados ?? 0} subtitulo={formatoDinero(resumen?.totalPagosRealizados ?? 0)} icono="P" variante="success" />
-        <StatCard titulo="Alertas no leídas" valor={resumen?.alertasNoLeidas ?? 0} subtitulo={`${resumen?.totalAlertas ?? 0} alertas en total`} icono="A" variante="danger" />
+        {verEmpleados && (
+          <StatCard titulo="Empleados activos" valor={resumen?.empleadosActivos ?? 0} subtitulo="Planta vigente" icono="E" variante="info" />
+        )}
+        {verCobros && (
+          <StatCard titulo="Cobros pendientes" valor={resumen?.cobrosPendientes ?? 0} subtitulo="Con saldo por recaudar" icono="C" variante="warning" />
+        )}
+        {verPagos && (
+          <StatCard titulo="Pagos realizados" valor={resumen?.pagosRealizados ?? 0} subtitulo={formatoDinero(resumen?.totalPagosRealizados ?? 0)} icono="P" variante="success" />
+        )}
+        {verAlertas && (
+          <StatCard titulo="Alertas no leídas" valor={resumen?.alertasNoLeidas ?? 0} subtitulo={`${resumen?.totalAlertas ?? 0} alertas en total`} icono="A" variante="danger" />
+        )}
       </div>
 
       {!sinInformacion && <div className="row g-3 mb-4">
@@ -176,7 +195,7 @@ export function DashboardPage() {
       </div>}
 
       {!sinInformacion && <div className="row g-3">
-        <div className="col-12 col-xl-6">
+        <div className={verActividad ? 'col-12 col-xl-6' : 'col-12'}>
           <div className="card border-0 shadow-sm h-100">
             <div className="card-header bg-white d-flex justify-content-between align-items-center">
               <h6 className="fw-bold mb-0">Últimas incapacidades</h6>
@@ -199,40 +218,42 @@ export function DashboardPage() {
             </div>
           </div>
         </div>
-        <div className="col-12 col-xl-6">
-          <div className="card border-0 shadow-sm h-100">
-            <div className="card-header bg-white d-flex justify-content-between align-items-center">
-              <h6 className="fw-bold mb-0">Actividad reciente</h6>
-              <Link to="/auditoria" className="small">Auditoría</Link>
-            </div>
-            <div className="list-group list-group-flush">
-              {(ultimos?.pagos ?? []).slice(0, 3).map((pago) => (
-                <div key={`pago-${pago.id}`} className="list-group-item d-flex justify-content-between gap-2 small">
-                  <span>Pago registrado · {pago.cobro?.incapacidad?.empleado?.nombreCompleto ?? '—'}</span>
-                  <span className="text-success fw-semibold text-nowrap">{formatoDinero(pago.valorPagado)}</span>
-                </div>
-              ))}
-              {(ultimos?.cobros ?? []).slice(0, 3).map((cobro) => (
-                <div key={`cobro-${cobro.id}`} className="list-group-item d-flex justify-content-between gap-2 small">
-                  <span>Cobro {cobro.numeroSolicitud}</span>
-                  <StatusBadge valor={cobro.estado} />
-                </div>
-              ))}
-              {(ultimos?.alertas ?? []).slice(0, 3).map((alerta) => (
-                <div key={`alerta-${alerta.id}`} className="list-group-item d-flex justify-content-between gap-2 small">
-                  <span>Alerta {etiqueta(alerta.umbral)} · {alerta.incapacidad?.codigo ?? '—'}</span>
-                  <span className="text-muted text-nowrap">{formatoFecha(alerta.fechaGenerada)}</span>
-                </div>
-              ))}
-              {(ultimos?.conciliaciones ?? []).slice(0, 2).map((conciliacion) => (
-                <div key={`conciliacion-${conciliacion.id}`} className="list-group-item d-flex justify-content-between gap-2 small">
-                  <span>Conciliación {conciliacion.periodo}</span>
-                  <span className="text-muted text-nowrap">{conciliacion.estadoVisible}</span>
-                </div>
-              ))}
+        {verActividad && (
+          <div className="col-12 col-xl-6">
+            <div className="card border-0 shadow-sm h-100">
+              <div className="card-header bg-white d-flex justify-content-between align-items-center">
+                <h6 className="fw-bold mb-0">Actividad reciente</h6>
+                {verAuditoria && <Link to="/auditoria" className="small">Auditoría</Link>}
+              </div>
+              <div className="list-group list-group-flush">
+                {verPagos && (ultimos?.pagos ?? []).slice(0, 3).map((pago) => (
+                  <div key={`pago-${pago.id}`} className="list-group-item d-flex justify-content-between gap-2 small">
+                    <span>Pago registrado · {pago.cobro?.incapacidad?.empleado?.nombreCompleto ?? '—'}</span>
+                    <span className="text-success fw-semibold text-nowrap">{formatoDinero(pago.valorPagado)}</span>
+                  </div>
+                ))}
+                {verCobros && (ultimos?.cobros ?? []).slice(0, 3).map((cobro) => (
+                  <div key={`cobro-${cobro.id}`} className="list-group-item d-flex justify-content-between gap-2 small">
+                    <span>Cobro {cobro.numeroSolicitud}</span>
+                    <StatusBadge valor={cobro.estado} />
+                  </div>
+                ))}
+                {verAlertas && (ultimos?.alertas ?? []).slice(0, 3).map((alerta) => (
+                  <div key={`alerta-${alerta.id}`} className="list-group-item d-flex justify-content-between gap-2 small">
+                    <span>Alerta {etiqueta(alerta.umbral)} · {alerta.incapacidad?.codigo ?? '—'}</span>
+                    <span className="text-muted text-nowrap">{formatoFecha(alerta.fechaGenerada)}</span>
+                  </div>
+                ))}
+                {verConciliaciones && (ultimos?.conciliaciones ?? []).slice(0, 2).map((conciliacion) => (
+                  <div key={`conciliacion-${conciliacion.id}`} className="list-group-item d-flex justify-content-between gap-2 small">
+                    <span>Conciliación {conciliacion.periodo}</span>
+                    <span className="text-muted text-nowrap">{conciliacion.estadoVisible}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
+        )}
       </div>}
     </>
   );

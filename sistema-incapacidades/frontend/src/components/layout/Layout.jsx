@@ -2,44 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
+import { seccionesVisibles } from './navegacion.js';
 
-const NAVEGACION = [
-  {
-    titulo: 'Principal',
-    items: [
-      { a: '/', texto: 'Dashboard', permiso: 'INCAPACIDADES_VER', icono: 'D', exacto: true }
-    ]
-  },
-  {
-    titulo: 'Gestión',
-    items: [
-      { a: '/empleados', texto: 'Empleados', permiso: 'EMPLEADOS_VER', icono: 'E' },
-      { a: '/entidades', texto: 'Entidades EPS/ARL', permiso: 'ENTIDADES_VER', icono: 'ES' },
-      { a: '/incapacidades', texto: 'Incapacidades', permiso: 'INCAPACIDADES_VER', icono: 'I' },
-      { a: '/radicaciones', texto: 'Radicaciones', permiso: 'RADICACIONES_VER', icono: 'R' },
-      { a: '/documentos', texto: 'Documentos', permiso: 'DOCUMENTOS_VER', icono: 'D' },
-      { a: '/historial', texto: 'Historial', permiso: 'HISTORIAL_VER', icono: 'H' }
-    ]
-  },
-  {
-    titulo: 'Cobros y pagos',
-    items: [
-      { a: '/cobros', texto: 'Cobros', permiso: 'COBROS_VER', icono: 'C' },
-      { a: '/pagos', texto: 'Pagos', permiso: 'PAGOS_VER', icono: 'P' },
-      { a: '/conciliaciones', texto: 'Conciliaciones', permiso: 'CONCILIACIONES_VER', icono: 'C' },
-      { a: '/alertas', texto: 'Alertas', permiso: 'ALERTAS_VER', icono: 'A' }
-    ]
-  },
-  {
-    titulo: 'Administración',
-    items: [
-      { a: '/reportes', texto: 'Reportes', permiso: 'REPORTES_VER', icono: 'R' },
-      { a: '/auditoria', texto: 'Auditoría', permiso: 'AUDITORIA_VER', icono: 'A' },
-      { a: '/usuarios', texto: 'Usuarios', permiso: 'USUARIOS_VER', icono: 'U' },
-      { a: '/roles', texto: 'Roles y permisos', permiso: 'ROLES_VER', icono: 'RP' }
-    ]
-  }
-];
+
 
 const TITULOS = {
   '/': 'Dashboard',
@@ -76,12 +41,7 @@ export function Layout() {
 
   useEffect(() => { setAbierta(false); }, [ubicacion.pathname]);
 
-  const secciones = useMemo(() => NAVEGACION
-    .map((seccion) => ({
-      ...seccion,
-      items: seccion.items.filter((item) => tienePermiso(item.permiso))
-    }))
-    .filter((seccion) => seccion.items.length > 0), [tienePermiso]);
+  const secciones = useMemo(() => seccionesVisibles(tienePermiso), [tienePermiso]);
 
   const cerrarSesion = async () => {
     try {

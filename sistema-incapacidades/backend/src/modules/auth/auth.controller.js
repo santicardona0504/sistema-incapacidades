@@ -2,6 +2,7 @@ import { env } from '../../config/env.js';
 import { success } from '../../utils/api-response.js';
 import { firmarToken, opcionesCookie } from '../../utils/token.js';
 import { autenticar, registrarSalida } from './auth.service.js';
+import { solicitarRecuperacion, validarTokenRecuperacion, confirmarRecuperacion } from './password-recovery.service.js';
 import { toUsuarioDto } from '../usuarios/usuario.dto.js';
 
 export async function login(req, res, next) {
@@ -35,6 +36,35 @@ export async function logout(req, res, next) {
     res.clearCookie(env.JWT_COOKIE_NAME, opciones);
 
     return success(res, null, 'Cierre de sesión exitoso');
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function recuperarSolicitar(req, res, next) {
+  try {
+    const resultado = await solicitarRecuperacion(req.validated.body.correo, req);
+    return success(res, null, resultado.message);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function recuperarValidar(req, res, next) {
+  try {
+    const token = req.validated.query.token ?? req.validated.body?.token;
+    const resultado = await validarTokenRecuperacion(token);
+    return success(res, null, resultado.message);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+export async function recuperarConfirmar(req, res, next) {
+  try {
+    const { token, password } = req.validated.body;
+    const resultado = await confirmarRecuperacion(token, password, req);
+    return success(res, null, resultado.message);
   } catch (error) {
     return next(error);
   }

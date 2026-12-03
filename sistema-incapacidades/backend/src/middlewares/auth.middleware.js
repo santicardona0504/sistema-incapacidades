@@ -28,6 +28,7 @@ async function cargarUsuario(req) {
       nombre: true,
       correo: true,
       activo: true,
+      tokenVersion: true,
       ultimoAcceso: true,
       creadoEn: true,
       rol: {
@@ -45,6 +46,12 @@ async function cargarUsuario(req) {
 
   if (!usuario || !usuario.activo || !usuario.rol) {
     throw new AppError(401, 'Usuario no activo o rol no válido');
+  }
+
+  // Revocación de sesiones: si cambió la contraseña o se revocó, el token previo
+  // (emitido con una versión anterior) deja de ser válido.
+  if ((payload.tv ?? 0) !== (usuario.tokenVersion ?? 0)) {
+    throw new AppError(401, 'La sesión ha sido revocada; inicia sesión de nuevo');
   }
 
   req.usuario = usuario;

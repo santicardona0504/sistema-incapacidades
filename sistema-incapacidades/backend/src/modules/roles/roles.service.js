@@ -56,6 +56,10 @@ export async function asignarPermisos(id, permisoIds, req) {
     throw new AppError(404, 'Rol no encontrado');
   }
 
+  if (req.usuario?.rol?.id === id) {
+    throw new AppError(403, 'No puedes modificar los permisos de tu propio rol');
+  }
+
   const unicos = [...new Set(permisoIds)];
   const permisos = await prisma.permiso.findMany({
     where: { id: { in: unicos } },

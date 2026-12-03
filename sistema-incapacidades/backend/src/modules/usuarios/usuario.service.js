@@ -127,6 +127,15 @@ export async function editarUsuario(id, datos, req) {
     throw new AppError(404, 'Usuario no encontrado');
   }
 
+  if (req.usuario?.id === id) {
+    if (datos.rolId !== undefined && Number(datos.rolId) !== usuario.rolId) {
+      throw new AppError(403, 'No puedes cambiar tu propio rol');
+    }
+    if (datos.activo === false) {
+      throw new AppError(403, 'No puedes desactivar tu propio usuario');
+    }
+  }
+
   if (datos.correo) {
     await validarCorreoDisponible(datos.correo, id);
   }
@@ -143,7 +152,7 @@ export async function editarUsuario(id, datos, req) {
         ...(datos.correo !== undefined ? { correo: datos.correo } : {}),
         ...(datos.rolId !== undefined ? { rolId: datos.rolId } : {}),
         ...(datos.activo !== undefined ? { activo: datos.activo } : {}),
-        ...(datos.password ? { passwordHash: await hashPassword(datos.password) } : {})
+        ...(datos.password ? { passwordHash: await hashPassword(datos.password), tokenVersion: { increment: 1 } } : {})
       },
       include: includeUsuario
     });
@@ -171,10 +180,14 @@ export async function desactivarUsuario(id, req) {
     throw new AppError(404, 'Usuario no encontrado');
   }
 
+  if (req.usuario?.id === id) {
+    throw new AppError(403, 'No puedes desactivar tu propio usuario');
+  }
+
   const actualizado = await prisma.$transaction(async (tx) => {
     const resultado = await tx.usuario.update({
       where: { id },
-      data: { activo: false },
+      data: { activo: false, tokenVersion: { increment: 1 } },
       include: includeUsuario
     });
 
